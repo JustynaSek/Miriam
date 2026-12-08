@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
+*.egg-info/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Local databases & scratch data
+*.db
+*.sqlite3
+tmp/
+local_pdfs/
+
+# IDE
+.vscode/
+.idea/
+
+# Frontend (future Etap 3)
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/

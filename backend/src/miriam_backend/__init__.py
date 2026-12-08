@@ -1,0 +1,1 @@
+"""Miriam Companion backend package."""
