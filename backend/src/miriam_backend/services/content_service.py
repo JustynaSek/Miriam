@@ -123,18 +123,37 @@ async def _find_adjacent_reading_dates(
     session: AsyncSession,
     target_date: date,
 ) -> tuple[date | None, date | None]:
-    prev_date = await session.scalar(
+    """Find previous and next navigable dates across both daily readings and Wednesday issues."""
+    prev_reading = await session.scalar(
         select(DailyReadingRow.reading_date)
         .where(DailyReadingRow.reading_date < target_date)
         .order_by(DailyReadingRow.reading_date.desc())
         .limit(1)
     )
-    next_date = await session.scalar(
+    prev_issue = await session.scalar(
+        select(BulletinRow.issue_date)
+        .where(BulletinRow.issue_date < target_date)
+        .order_by(BulletinRow.issue_date.desc())
+        .limit(1)
+    )
+    next_reading = await session.scalar(
         select(DailyReadingRow.reading_date)
         .where(DailyReadingRow.reading_date > target_date)
         .order_by(DailyReadingRow.reading_date.asc())
         .limit(1)
     )
+    next_issue = await session.scalar(
+        select(BulletinRow.issue_date)
+        .where(BulletinRow.issue_date > target_date)
+        .order_by(BulletinRow.issue_date.asc())
+        .limit(1)
+    )
+
+    prev_candidates = [d for d in (prev_reading, prev_issue) if d is not None]
+    next_candidates = [d for d in (next_reading, next_issue) if d is not None]
+
+    prev_date = max(prev_candidates) if prev_candidates else None
+    next_date = min(next_candidates) if next_candidates else None
     return prev_date, next_date
 
 

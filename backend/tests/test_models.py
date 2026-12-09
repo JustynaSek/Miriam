@@ -95,3 +95,13 @@ def test_bulletin_from_extraction_sorts_days_and_emits_soft_warnings() -> None:
     assert len(bulletin.validation_warnings) == 2
     assert any("not a Wednesday" in w for w in bulletin.validation_warnings)
     assert any("Expected 6 formation days" in w for w in bulletin.validation_warnings)
+
+
+def test_settings_ignores_unrelated_global_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    from miriam_backend.config import Settings
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql://other-project/db")
+    monkeypatch.delenv("MIRIAM_DATABASE_URL", raising=False)
+
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert settings.database_url == "sqlite+aiosqlite:///./miriam.db"

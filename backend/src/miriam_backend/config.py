@@ -15,17 +15,22 @@ class Settings(BaseSettings):
     )
 
     gemini_api_key: str | None = None
-    model_fast: str = "google-gla:gemini-2.5-flash"
+    model_fast: str = "google:gemini-3.8-flash"
     miriam_base_url: str = "https://miriam.rzeszow.pl"
     http_timeout_seconds: float = 20.0
 
-    database_url: str = "sqlite+aiosqlite:///./miriam.db"
+    miriam_database_url: str = "sqlite+aiosqlite:///./miriam.db"
     cors_origins: str = "http://localhost:4200"
     sync_api_key: str | None = None
 
     vapid_public_key: str | None = None
     vapid_private_key: str | None = None
     vapid_subject: str = "mailto:admin@example.com"
+
+    @property
+    def database_url(self) -> str:
+        """Return DB URL from `MIRIAM_DATABASE_URL`, ignoring unrelated global `DATABASE_URL`."""
+        return self.miriam_database_url
 
     def parsed_cors_origins(self) -> list[str]:
         """Return cleaned list of CORS origins from comma-separated env var."""

@@ -1,7 +1,9 @@
 @if (requestedQueryDate()) {
-  <div class="date-banner">
+  <div class="date-banner" role="status">
     <span>Przeglądasz: <strong>{{ formattedRequestedDate() }}</strong></span>
-    <button type="button" class="link-btn" (click)="backToToday()">Wróć do dziś</button>
+    <button type="button" class="btn btn--primary date-banner__btn" (click)="backToToday()">
+      Wróć do dziś
+    </button>
   </div>
 }
 

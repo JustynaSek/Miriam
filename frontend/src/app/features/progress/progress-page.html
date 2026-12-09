@@ -71,37 +71,47 @@
 
   <div class="card push-card">
     <p class="muted">
-      Bez zakładania konta i bez maila. Wieczorne przypomnienie przychodzi
-      <strong>tylko wtedy</strong>, gdy dzisiejszy wpis nie jest jeszcze oznaczony jako przeczytany.
+      Bez zakładania konta i bez maila. Wybierz dowolną godzinę w ciągu dnia — przypomnienie
+      <strong>nie przyjdzie</strong>, jeśli dzisiejszy wpis jest już oznaczony jako przeczytany.
     </p>
 
     <div class="form-grid">
       <label class="field">
-        <span>Przypomnienie poranne</span>
+        <span>Główne przypomnienie</span>
         <select [(ngModel)]="selectedMorning" [disabled]="push.busy()">
           <option [ngValue]="null">Wyłączone</option>
-          @for (h of morningHours; track h) {
+          @for (h of allHours; track h) {
             <option [ngValue]="h">{{ formatHour(h) }}</option>
           }
         </select>
       </label>
 
       <label class="field">
-        <span>Przypomnienie wieczorne (jeśli nieprzeczytane)</span>
+        <span>Drugie przypomnienie (opcjonalne, jeśli nadal nieprzeczytane)</span>
         <select [(ngModel)]="selectedEvening" [disabled]="push.busy()">
           <option [ngValue]="null">Wyłączone</option>
-          @for (h of eveningHours; track h) {
+          @for (h of allHours; track h) {
             <option [ngValue]="h">{{ formatHour(h) }}</option>
           }
         </select>
       </label>
     </div>
 
+    @if (hasDuplicateHours()) {
+      <p class="feedback feedback--err" role="alert">
+        Wybierz dwie różne godziny albo wyłącz drugie przypomnienie.
+      </p>
+    }
+
     <div class="push-actions">
       <button
         type="button"
         class="btn btn--primary"
-        [disabled]="push.busy() || (selectedMorning === null && selectedEvening === null)"
+        [disabled]="
+          push.busy() ||
+          hasDuplicateHours() ||
+          (selectedMorning === null && selectedEvening === null)
+        "
         (click)="savePushSettings()"
       >
         @if (progress.pushEnabled()) {

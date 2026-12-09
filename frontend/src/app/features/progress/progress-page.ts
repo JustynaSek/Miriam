@@ -30,11 +30,18 @@ export class ProgressPageComponent implements OnInit {
   protected readonly loading = signal(true);
   protected readonly bulletin = signal<Bulletin | null>(null);
 
-  protected readonly morningHours = [6, 7, 8, 9, 10, 11, 12];
-  protected readonly eveningHours = [18, 19, 20, 21, 22];
+  protected readonly allHours = Array.from({ length: 24 }, (_, hour) => hour);
 
   protected selectedMorning: number | null = this.progress.morningHour();
   protected selectedEvening: number | null = this.progress.eveningHour();
+
+  protected hasDuplicateHours(): boolean {
+    return (
+      this.selectedMorning !== null &&
+      this.selectedEvening !== null &&
+      this.selectedMorning === this.selectedEvening
+    );
+  }
 
   protected readonly weeklyReadCount = computed(() => {
     const readings = this.bulletin()?.readings ?? [];
