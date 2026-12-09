@@ -1,0 +1,157 @@
+@if (requestedQueryDate()) {
+  <div class="date-banner">
+    <span>Przeglądasz: <strong>{{ formattedRequestedDate() }}</strong></span>
+    <button type="button" class="link-btn" (click)="backToToday()">Wróć do dziś</button>
+  </div>
+}
+
+@if (loading()) {
+  <section class="card state-box" aria-busy="true">
+    <p>Ładowanie dzisiejszego wpisu…</p>
+  </section>
+} @else if (error()) {
+  <section class="card state-box" role="alert">
+    <p>{{ error() }}</p>
+    <button type="button" class="btn btn--primary" (click)="retry()">Spróbuj ponownie</button>
+  </section>
+} @else if (payload(); as data) {
+  @if (data.status === 'reading' && data.reading; as reading) {
+    <article class="card reading-card">
+      <div class="reading-meta">
+        <span class="badge badge--accent">
+          {{ dayLabel() }} · {{ shortDate(reading.reading_date) }}
+        </span>
+        @if (data.bulletin_issue_number) {
+          <span class="meta-issue">Biuletyn nr {{ data.bulletin_issue_number }}</span>
+        }
+      </div>
+
+      <h1 class="reading-title">{{ reading.title }}</h1>
+
+      @if (reading.motto_quote) {
+        <p class="reading-motto">„{{ reading.motto_quote }}”</p>
+      }
+
+      @if (reading.scripture_text) {
+        <blockquote class="scripture-box">
+          <p class="scripture-box__text">{{ reading.scripture_text }}</p>
+          @if (reading.scripture_reference) {
+            <cite class="scripture-box__ref">{{ reading.scripture_reference }}</cite>
+          }
+        </blockquote>
+      }
+
+      <div class="prose reading-body" [innerHTML]="reading.body_markdown | safeMarkdown"></div>
+
+      @if (reading.reflection_questions.length > 0) {
+        <section class="questions-box">
+          <h2>Pytania do refleksji</h2>
+          <ol>
+            @for (question of reading.reflection_questions; track $index) {
+              <li>{{ question }}</li>
+            }
+          </ol>
+        </section>
+      }
+
+      <div class="reading-action">
+        <button
+          type="button"
+          class="btn btn--full"
+          [class.btn--success]="isCurrentReadingDone()"
+          [class.btn--primary]="!isCurrentReadingDone()"
+          (click)="toggleCurrentReading()"
+        >
+          @if (isCurrentReadingDone()) {
+            <span>✓ Przeczytane</span>
+          } @else {
+            <span>Oznacz jako przeczytane</span>
+          }
+        </button>
+      </div>
+    </article>
+  } @else if (data.status === 'wednesday_meeting') {
+    <section class="card notice-card">
+      <span class="badge badge--accent">Środa · dzień spotkania</span>
+      <h1 class="reading-title">Dziś bez codziennego rozważania</h1>
+      <p class="muted">
+        Teksty formacyjne w biuletynie obejmują dni od czwartku do wtorku — w środę spotykamy się na
+        żywo we wspólnocie.
+      </p>
+
+      @if (data.next_meeting; as meeting) {
+        <div class="meeting-highlight">
+          <div class="meeting-highlight__date">{{ meeting.raw_date }}</div>
+          <div class="meeting-highlight__title">{{ meeting.title }}</div>
+          @if (meeting.details) {
+            <p class="meeting-highlight__details">{{ meeting.details }}</p>
+          }
+        </div>
+      }
+
+      @if (data.pastor_intro) {
+        <div class="intro-block">
+          <h2>{{ data.pastor_intro_title || 'Słowo wstępne Pasterza' }}</h2>
+          <div class="prose" [innerHTML]="data.pastor_intro | safeMarkdown"></div>
+        </div>
+      }
+    </section>
+  } @else if (data.status === 'announcements_only') {
+    <section class="card notice-card">
+      <span class="badge badge--accent">Wydanie ogłoszeniowe</span>
+      <h1 class="reading-title">W tym tygodniu same ogłoszenia</h1>
+      <p class="muted">
+        Aktualny biuletyn nie zawiera codziennych tekstów do formacji. Poniżej znajdziesz bieżące
+        informacje ze wspólnoty.
+      </p>
+
+      @for (ann of data.announcements; track ann.order) {
+        <div class="announcement-item">
+          <h3>{{ ann.order }}. {{ ann.title }}</h3>
+          <div class="prose" [innerHTML]="ann.body_markdown | safeMarkdown"></div>
+        </div>
+      }
+    </section>
+  } @else {
+    <section class="card state-box">
+      <h1 class="reading-title">Brak wpisu na ten dzień</h1>
+      <p>
+        Biuletyn na {{ formattedRequestedDate() }} nie został jeszcze zsynchronizowany. Zajrzyj do
+        zakładki <a routerLink="/spotkania">Spotkania i ogłoszenia</a>.
+      </p>
+      @if (data.next_meeting; as meeting) {
+        <div class="meeting-highlight">
+          <div class="meeting-highlight__date">Najbliższe spotkanie: {{ meeting.raw_date }}</div>
+          <div class="meeting-highlight__title">{{ meeting.title }}</div>
+        </div>
+      }
+    </section>
+  }
+
+  <nav class="day-nav" aria-label="Nawigacja między dniami">
+    <button
+      type="button"
+      class="btn"
+      [disabled]="!data.previous_reading_date"
+      (click)="navigateToDate(data.previous_reading_date)"
+    >
+      ← Poprzedni dzień
+    </button>
+    <button
+      type="button"
+      class="btn"
+      [disabled]="!data.next_reading_date"
+      (click)="navigateToDate(data.next_reading_date)"
+    >
+      Następny dzień →
+    </button>
+  </nav>
+
+  @if (data.bulletin_pdf_url) {
+    <footer class="pdf-footer">
+      <a [href]="data.bulletin_pdf_url" target="_blank" rel="noopener noreferrer">
+        Zobacz oryginalny PDF (Biuletyn nr {{ data.bulletin_issue_number }})
+      </a>
+    </footer>
+  }
+}

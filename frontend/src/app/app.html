@@ -1,0 +1,103 @@
+<header class="topbar">
+  <div class="topbar__inner">
+    <a class="brand" routerLink="/">
+      <span class="brand__mark" aria-hidden="true">M</span>
+      <span class="brand__title">Biuletyn Miriam</span>
+    </a>
+
+    <div class="reader-controls" role="group" aria-label="Ustawienia czytania">
+      <button
+        type="button"
+        class="icon-btn"
+        [disabled]="!progress.canDecreaseFont()"
+        (click)="progress.decreaseFontSize()"
+        aria-label="Zmniejsz czcionkę"
+        title="Zmniejsz czcionkę"
+      >
+        A-
+      </button>
+      <button
+        type="button"
+        class="icon-btn"
+        [disabled]="!progress.canIncreaseFont()"
+        (click)="progress.increaseFontSize()"
+        aria-label="Powiększ czcionkę"
+        title="Powiększ czcionkę"
+      >
+        A+
+      </button>
+      <button
+        type="button"
+        class="icon-btn"
+        (click)="progress.toggleTheme()"
+        [attr.aria-label]="
+          progress.theme() === 'dark' ? 'Przełącz na tryb jasny' : 'Przełącz na tryb ciemny'
+        "
+        [title]="progress.theme() === 'dark' ? 'Tryb jasny' : 'Tryb ciemny'"
+      >
+        @if (progress.theme() === 'dark') {
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+        } @else {
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+        }
+      </button>
+    </div>
+  </div>
+</header>
+
+@if (updateAvailable()) {
+  <div class="update-banner" role="status">
+    <span>Dostępna jest nowa wersja aplikacji.</span>
+    <button type="button" class="btn btn--primary" (click)="reloadForUpdate()">Odśwież</button>
+  </div>
+}
+
+<main class="shell-main">
+  <router-outlet />
+</main>
+
+<nav class="bottom-nav" aria-label="Nawigacja główna">
+  <a
+    class="bottom-nav__item"
+    routerLink="/"
+    routerLinkActive="bottom-nav__item--active"
+    [routerLinkActiveOptions]="{ exact: true }"
+  >
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+      <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+    </svg>
+    <span>Dzisiaj</span>
+  </a>
+
+  <a
+    class="bottom-nav__item"
+    routerLink="/spotkania"
+    routerLinkActive="bottom-nav__item--active"
+  >
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+      <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+      <line x1="16" y1="2" x2="16" y2="6" />
+      <line x1="8" y1="2" x2="8" y2="6" />
+      <line x1="3" y1="10" x2="21" y2="10" />
+    </svg>
+    <span>Spotkania</span>
+  </a>
+
+  <a
+    class="bottom-nav__item"
+    routerLink="/postep"
+    routerLinkActive="bottom-nav__item--active"
+  >
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M9 11l3 3L22 4" />
+      <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+    </svg>
+    <span>Postęp</span>
+  </a>
+</nav>

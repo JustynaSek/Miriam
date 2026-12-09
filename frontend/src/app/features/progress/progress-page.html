@@ -1,0 +1,135 @@
+<section class="section">
+  <h1 class="section-title">Twój postęp czytania</h1>
+
+  @if (loading()) {
+    <div class="card state-box" aria-busy="true">Ładowanie bieżącego tygodnia…</div>
+  } @else if (bulletin(); as current) {
+    <div class="card progress-card">
+      <div class="progress-summary">
+        <div>
+          <div class="progress-label">Biuletyn nr {{ current.issue_number }}</div>
+          <div class="progress-count">
+            {{ weeklyReadCount() }} / {{ current.readings.length }} dni w tym tygodniu
+          </div>
+        </div>
+        <span class="badge badge--success">Łącznie: {{ progress.totalReadCount() }}</span>
+      </div>
+
+      @if (current.readings.length > 0) {
+        <div
+          class="progress-bar"
+          role="progressbar"
+          [attr.aria-valuenow]="weeklyPercent()"
+          aria-valuemin="0"
+          aria-valuemax="100"
+        >
+          <div class="progress-bar__fill" [style.width.%]="weeklyPercent()"></div>
+        </div>
+
+        <ul class="days-list">
+          @for (reading of current.readings; track reading.reading_date) {
+            <li class="day-row" [class.day-row--done]="progress.isRead(reading.reading_date)">
+              <button
+                type="button"
+                class="check-btn"
+                [class.check-btn--done]="progress.isRead(reading.reading_date)"
+                (click)="progress.toggleRead(reading.reading_date)"
+                [attr.aria-label]="'Oznacz ' + dayLabel(reading.day_of_week) + ' jako przeczytane'"
+              >
+                @if (progress.isRead(reading.reading_date)) {
+                  ✓
+                }
+              </button>
+
+              <a
+                class="day-link"
+                routerLink="/"
+                [queryParams]="{ date: reading.reading_date }"
+              >
+                <span class="day-link__top">
+                  <strong>{{ dayLabel(reading.day_of_week) }}</strong>
+                  <span class="day-link__date">{{ shortDate(reading.reading_date) }}</span>
+                </span>
+                <span class="day-link__title">{{ reading.title }}</span>
+              </a>
+            </li>
+          }
+        </ul>
+      } @else {
+        <p class="muted">Bieżący biuletyn nie zawiera dni formacyjnych (same ogłoszenia).</p>
+      }
+    </div>
+  } @else {
+    <div class="card state-box">
+      <p>Brak zsynchronizowanego biuletynu. Łącznie zapisanych dni: {{ progress.totalReadCount() }}.</p>
+    </div>
+  }
+</section>
+
+<section class="section">
+  <h2 class="section-title">Przypomnienia (Web Push)</h2>
+
+  <div class="card push-card">
+    <p class="muted">
+      Bez zakładania konta i bez maila. Wieczorne przypomnienie przychodzi
+      <strong>tylko wtedy</strong>, gdy dzisiejszy wpis nie jest jeszcze oznaczony jako przeczytany.
+    </p>
+
+    <div class="form-grid">
+      <label class="field">
+        <span>Przypomnienie poranne</span>
+        <select [(ngModel)]="selectedMorning" [disabled]="push.busy()">
+          <option [ngValue]="null">Wyłączone</option>
+          @for (h of morningHours; track h) {
+            <option [ngValue]="h">{{ formatHour(h) }}</option>
+          }
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Przypomnienie wieczorne (jeśli nieprzeczytane)</span>
+        <select [(ngModel)]="selectedEvening" [disabled]="push.busy()">
+          <option [ngValue]="null">Wyłączone</option>
+          @for (h of eveningHours; track h) {
+            <option [ngValue]="h">{{ formatHour(h) }}</option>
+          }
+        </select>
+      </label>
+    </div>
+
+    <div class="push-actions">
+      <button
+        type="button"
+        class="btn btn--primary"
+        [disabled]="push.busy() || (selectedMorning === null && selectedEvening === null)"
+        (click)="savePushSettings()"
+      >
+        @if (progress.pushEnabled()) {
+          Zapisz godziny
+        } @else {
+          Włącz przypomnienia
+        }
+      </button>
+
+      @if (progress.pushEnabled()) {
+        <button type="button" class="btn" [disabled]="push.busy()" (click)="disablePush()">
+          Wyłącz
+        </button>
+      }
+    </div>
+
+    @if (push.statusMessage(); as msg) {
+      <p class="feedback feedback--ok" role="status">{{ msg }}</p>
+    }
+    @if (push.errorMessage(); as err) {
+      <p class="feedback feedback--err" role="alert">{{ err }}</p>
+    }
+    @if (!push.isSupported) {
+      <p class="hint">
+        Wskazówka: aby korzystać z powiadomień na telefonie, otwórz opublikowaną aplikację przez
+        HTTPS i wybierz w przeglądarce <em>Zainstaluj aplikację</em> (Android) lub
+        <em>Dodaj do ekranu początkowego</em> (iPhone).
+      </p>
+    }
+  </div>
+</section>

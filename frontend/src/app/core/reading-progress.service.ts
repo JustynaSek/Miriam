@@ -1,0 +1,208 @@
+import { computed, effect, inject, Injectable, signal } from '@angular/core';
+import { catchError, EMPTY } from 'rxjs';
+
+import { ApiService } from './api.service';
+import { FontSizeScale, ThemeMode } from './models';
+
+const STORAGE_KEYS = {
+  readDates: 'miriam.readDates.v1',
+  theme: 'miriam.theme.v1',
+  fontSize: 'miriam.fontSize.v1',
+  deviceId: 'miriam.deviceId.v1',
+  pushPrefs: 'miriam.pushPrefs.v1',
+} as const;
+
+const FONT_SCALES: readonly FontSizeScale[] = ['sm', 'md', 'lg', 'xl'];
+
+interface StoredPushPrefs {
+  enabled: boolean;
+  morningHour: number | null;
+  eveningHour: number | null;
+}
+
+@Injectable({ providedIn: 'root' })
+export class ReadingProgressService {
+  private readonly api = inject(ApiService);
+
+  private readonly _readDates = signal<readonly string[]>(this.loadReadDates());
+  readonly readDates = this._readDates.asReadonly();
+  readonly readDatesSet = computed(() => new Set(this._readDates()));
+  readonly totalReadCount = computed(() => this._readDates().length);
+
+  readonly theme = signal<ThemeMode>(this.loadTheme());
+  readonly fontSize = signal<FontSizeScale>(this.loadFontSize());
+  readonly canDecreaseFont = computed(() => FONT_SCALES.indexOf(this.fontSize()) > 0);
+  readonly canIncreaseFont = computed(
+    () => FONT_SCALES.indexOf(this.fontSize()) < FONT_SCALES.length - 1,
+  );
+
+  readonly deviceId: string = this.loadOrCreateDeviceId();
+
+  private readonly initialPush = this.loadPushPrefs();
+  readonly pushEnabled = signal<boolean>(this.initialPush.enabled);
+  readonly morningHour = signal<number | null>(this.initialPush.morningHour);
+  readonly eveningHour = signal<number | null>(this.initialPush.eveningHour);
+
+  constructor() {
+    effect(() => {
+      const currentTheme = this.theme();
+      if (typeof document !== 'undefined') {
+        document.documentElement.dataset['theme'] = currentTheme;
+      }
+      this.safeSetItem(STORAGE_KEYS.theme, currentTheme);
+    });
+
+    effect(() => {
+      const currentSize = this.fontSize();
+      if (typeof document !== 'undefined') {
+        document.documentElement.dataset['fontSize'] = currentSize;
+      }
+      this.safeSetItem(STORAGE_KEYS.fontSize, currentSize);
+    });
+
+    effect(() => {
+      const prefs: StoredPushPrefs = {
+        enabled: this.pushEnabled(),
+        morningHour: this.morningHour(),
+        eveningHour: this.eveningHour(),
+      };
+      this.safeSetItem(STORAGE_KEYS.pushPrefs, JSON.stringify(prefs));
+    });
+  }
+
+  isRead(dateIso: string): boolean {
+    return this.readDatesSet().has(dateIso);
+  }
+
+  toggleRead(dateIso: string): boolean {
+    const nextState = !this.isRead(dateIso);
+    this.setRead(dateIso, nextState);
+    return nextState;
+  }
+
+  setRead(dateIso: string, isRead: boolean): void {
+    const current = new Set(this._readDates());
+    if (isRead) {
+      current.add(dateIso);
+    } else {
+      current.delete(dateIso);
+    }
+    const sorted = Array.from(current).sort();
+    this._readDates.set(sorted);
+    this.safeSetItem(STORAGE_KEYS.readDates, JSON.stringify(sorted));
+
+    if (this.pushEnabled()) {
+      this.api
+        .updateReadStatus(this.deviceId, dateIso, isRead)
+        .pipe(catchError(() => EMPTY))
+        .subscribe();
+    }
+  }
+
+  toggleTheme(): void {
+    this.theme.update((mode) => (mode === 'light' ? 'dark' : 'light'));
+  }
+
+  increaseFontSize(): void {
+    const idx = FONT_SCALES.indexOf(this.fontSize());
+    if (idx < FONT_SCALES.length - 1) {
+      this.fontSize.set(FONT_SCALES[idx + 1]);
+    }
+  }
+
+  decreaseFontSize(): void {
+    const idx = FONT_SCALES.indexOf(this.fontSize());
+    if (idx > 0) {
+      this.fontSize.set(FONT_SCALES[idx - 1]);
+    }
+  }
+
+  setPushState(enabled: boolean, morningHour: number | null, eveningHour: number | null): void {
+    this.pushEnabled.set(enabled);
+    this.morningHour.set(morningHour);
+    this.eveningHour.set(eveningHour);
+  }
+
+  private loadReadDates(): string[] {
+    const raw = this.safeGetItem(STORAGE_KEYS.readDates);
+    if (!raw) {
+      return [];
+    }
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.filter((item): item is string => typeof item === 'string').sort();
+      }
+    } catch {
+      // Ignore malformed storage values
+    }
+    return [];
+  }
+
+  private loadTheme(): ThemeMode {
+    const stored = this.safeGetItem(STORAGE_KEYS.theme);
+    if (stored === 'dark' || stored === 'light') {
+      return stored;
+    }
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
+      return 'dark';
+    }
+    return 'light';
+  }
+
+  private loadFontSize(): FontSizeScale {
+    const stored = this.safeGetItem(STORAGE_KEYS.fontSize);
+    if (stored && FONT_SCALES.includes(stored as FontSizeScale)) {
+      return stored as FontSizeScale;
+    }
+    return 'md';
+  }
+
+  private loadPushPrefs(): StoredPushPrefs {
+    const raw = this.safeGetItem(STORAGE_KEYS.pushPrefs);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as Partial<StoredPushPrefs>;
+        return {
+          enabled: Boolean(parsed.enabled),
+          morningHour: typeof parsed.morningHour === 'number' ? parsed.morningHour : null,
+          eveningHour: typeof parsed.eveningHour === 'number' ? parsed.eveningHour : null,
+        };
+      } catch {
+        // Fall through to defaults
+      }
+    }
+    return { enabled: false, morningHour: 8, eveningHour: 20 };
+  }
+
+  private loadOrCreateDeviceId(): string {
+    const existing = this.safeGetItem(STORAGE_KEYS.deviceId);
+    if (existing && existing.length >= 8) {
+      return existing;
+    }
+    const generated =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `miriam-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    this.safeSetItem(STORAGE_KEYS.deviceId, generated);
+    return generated;
+  }
+
+  private safeGetItem(key: string): string | null {
+    try {
+      return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private safeSetItem(key: string, value: string): void {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(key, value);
+      }
+    } catch {
+      // Storage quota or private mode
+    }
+  }
+}

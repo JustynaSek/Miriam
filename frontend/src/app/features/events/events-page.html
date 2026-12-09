@@ -1,0 +1,74 @@
+@if (loading()) {
+  <section class="card state-box" aria-busy="true">
+    <p>Ładowanie spotkań i ogłoszeń…</p>
+  </section>
+} @else {
+  <section class="section">
+    <h1 class="section-title">Spotkania wspólnoty</h1>
+
+    @if (closestEvent(); as closest) {
+      <article class="card closest-card">
+        <span class="badge badge--accent">Najbliższe spotkanie</span>
+        <div class="event-date">{{ closest.raw_date }}</div>
+        <h2 class="event-title">{{ closest.title }}</h2>
+        @if (closest.details) {
+          <p class="event-details">{{ closest.details }}</p>
+        }
+      </article>
+    } @else {
+      <div class="card state-box">
+        <p>Brak nadchodzących spotkań w kalendarzu.</p>
+      </div>
+    }
+
+    @if (remainingEvents().length > 0) {
+      <div class="events-list">
+        @for (event of remainingEvents(); track $index) {
+          <article class="card event-item">
+            <div class="event-date">{{ event.raw_date }}</div>
+            <h3 class="event-title">{{ event.title }}</h3>
+            @if (event.details) {
+              <p class="event-details">{{ event.details }}</p>
+            }
+          </article>
+        }
+      </div>
+    }
+  </section>
+
+  <section class="section">
+    <div class="section-header">
+      <h2 class="section-title">Ogłoszenia z biuletynu</h2>
+      @if (bulletin(); as current) {
+        <span class="meta-issue">Nr {{ current.issue_number }}</span>
+      }
+    </div>
+
+    @if (bulletin(); as current) {
+      @if (current.announcements.length > 0) {
+        <div class="announcements-list">
+          @for (ann of current.announcements; track ann.order) {
+            <article class="card announcement-card">
+              <h3 class="announcement-title">{{ ann.order }}. {{ ann.title }}</h3>
+              <div class="prose" [innerHTML]="ann.body_markdown | safeMarkdown"></div>
+            </article>
+          }
+        </div>
+      } @else {
+        <div class="card state-box">
+          <p>W aktualnym biuletynie nie ma dodatkowych ogłoszeń.</p>
+        </div>
+      }
+
+      <footer class="pdf-footer">
+        <a [href]="current.pdf_url" target="_blank" rel="noopener noreferrer">
+          Otwórz oryginalny PDF biuletynu
+        </a>
+      </footer>
+    } @else {
+      <div class="card state-box">
+        <p>Biuletyn nie został jeszcze zsynchronizowany.</p>
+      </div>
+    }
+  </section>
+}

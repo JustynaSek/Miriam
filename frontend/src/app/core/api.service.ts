@@ -1,0 +1,69 @@
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { Observable } from 'rxjs';
+
+import { environment } from '../../environments/environment';
+import {
+  Bulletin,
+  CalendarEvent,
+  PushSubscriptionInfo,
+  PushSubscriptionPayload,
+  TodayPayload,
+} from './models';
+
+@Injectable({ providedIn: 'root' })
+export class ApiService {
+  private readonly http = inject(HttpClient);
+  private readonly baseUrl = environment.apiBaseUrl.replace(/\/$/, '');
+
+  getToday(targetDate?: string): Observable<TodayPayload> {
+    let params = new HttpParams();
+    if (targetDate) {
+      params = params.set('date', targetDate);
+    }
+    return this.http.get<TodayPayload>(`${this.baseUrl}/api/today`, { params });
+  }
+
+  getCurrentBulletin(): Observable<Bulletin> {
+    return this.http.get<Bulletin>(`${this.baseUrl}/api/bulletins/current`);
+  }
+
+  getCalendar(fromDate?: string): Observable<CalendarEvent[]> {
+    let params = new HttpParams();
+    if (fromDate) {
+      params = params.set('from_date', fromDate);
+    }
+    return this.http.get<CalendarEvent[]>(`${this.baseUrl}/api/calendar`, { params });
+  }
+
+  getVapidPublicKey(): Observable<{ public_key: string }> {
+    return this.http.get<{ public_key: string }>(`${this.baseUrl}/api/push/vapid-public-key`);
+  }
+
+  upsertPushSubscription(
+    deviceId: string,
+    payload: PushSubscriptionPayload,
+  ): Observable<PushSubscriptionInfo> {
+    return this.http.put<PushSubscriptionInfo>(
+      `${this.baseUrl}/api/push/subscriptions/${encodeURIComponent(deviceId)}`,
+      payload,
+    );
+  }
+
+  deletePushSubscription(deviceId: string): Observable<void> {
+    return this.http.delete<void>(
+      `${this.baseUrl}/api/push/subscriptions/${encodeURIComponent(deviceId)}`,
+    );
+  }
+
+  updateReadStatus(
+    deviceId: string,
+    readDate: string,
+    isRead: boolean,
+  ): Observable<PushSubscriptionInfo> {
+    return this.http.post<PushSubscriptionInfo>(
+      `${this.baseUrl}/api/push/subscriptions/${encodeURIComponent(deviceId)}/read-status`,
+      { read_date: readDate, is_read: isRead },
+    );
+  }
+}

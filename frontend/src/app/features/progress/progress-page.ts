@@ -1,0 +1,85 @@
+import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { catchError, of } from 'rxjs';
+
+import { ApiService } from '../../core/api.service';
+import {
+  Bulletin,
+  DAY_LABELS_PL,
+  DayOfWeek,
+  formatPolishShortDate,
+} from '../../core/models';
+import { PushNotificationsService } from '../../core/push-notifications.service';
+import { ReadingProgressService } from '../../core/reading-progress.service';
+
+@Component({
+  selector: 'app-progress-page',
+  standalone: true,
+  imports: [FormsModule, RouterLink],
+  templateUrl: './progress-page.html',
+  styleUrl: './progress-page.scss',
+})
+export class ProgressPageComponent implements OnInit {
+  private readonly api = inject(ApiService);
+  private readonly destroyRef = inject(DestroyRef);
+  protected readonly progress = inject(ReadingProgressService);
+  protected readonly push = inject(PushNotificationsService);
+
+  protected readonly loading = signal(true);
+  protected readonly bulletin = signal<Bulletin | null>(null);
+
+  protected readonly morningHours = [6, 7, 8, 9, 10, 11, 12];
+  protected readonly eveningHours = [18, 19, 20, 21, 22];
+
+  protected selectedMorning: number | null = this.progress.morningHour();
+  protected selectedEvening: number | null = this.progress.eveningHour();
+
+  protected readonly weeklyReadCount = computed(() => {
+    const readings = this.bulletin()?.readings ?? [];
+    const readSet = this.progress.readDatesSet();
+    return readings.filter((r) => readSet.has(r.reading_date)).length;
+  });
+
+  protected readonly weeklyPercent = computed(() => {
+    const total = this.bulletin()?.readings.length ?? 0;
+    if (total === 0) {
+      return 0;
+    }
+    return Math.round((this.weeklyReadCount() / total) * 100);
+  });
+
+  ngOnInit(): void {
+    this.api
+      .getCurrentBulletin()
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        catchError(() => of(null)),
+      )
+      .subscribe((data) => {
+        this.bulletin.set(data);
+        this.loading.set(false);
+      });
+  }
+
+  protected dayLabel(day: DayOfWeek): string {
+    return DAY_LABELS_PL[day];
+  }
+
+  protected shortDate(iso: string): string {
+    return formatPolishShortDate(iso);
+  }
+
+  protected formatHour(hour: number): string {
+    return `${hour.toString().padStart(2, '0')}:00`;
+  }
+
+  protected async savePushSettings(): Promise<void> {
+    await this.push.enableOrUpdate(this.selectedMorning, this.selectedEvening);
+  }
+
+  protected async disablePush(): Promise<void> {
+    await this.push.disable();
+  }
+}
