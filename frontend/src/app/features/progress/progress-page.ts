@@ -34,12 +34,21 @@ export class ProgressPageComponent implements OnInit {
 
   protected selectedMorning: number | null = this.progress.morningHour();
   protected selectedEvening: number | null = this.progress.eveningHour();
+  protected selectedAngelus: number | null = this.progress.angelusHour();
 
   protected hasDuplicateHours(): boolean {
     return (
       this.selectedMorning !== null &&
       this.selectedEvening !== null &&
       this.selectedMorning === this.selectedEvening
+    );
+  }
+
+  protected hasAnyReminderSelected(): boolean {
+    return (
+      this.selectedMorning !== null ||
+      this.selectedEvening !== null ||
+      this.selectedAngelus !== null
     );
   }
 
@@ -83,7 +92,11 @@ export class ProgressPageComponent implements OnInit {
   }
 
   protected async savePushSettings(): Promise<void> {
-    await this.push.enableOrUpdate(this.selectedMorning, this.selectedEvening);
+    await this.push.enableOrUpdate(
+      this.selectedMorning,
+      this.selectedEvening,
+      this.selectedAngelus,
+    );
   }
 
   protected async disablePush(): Promise<void> {

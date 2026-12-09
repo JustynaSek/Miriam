@@ -6,6 +6,7 @@ import { FontSizeScale, ThemeMode } from './models';
 
 const STORAGE_KEYS = {
   readDates: 'miriam.readDates.v1',
+  angelusDates: 'miriam.angelusDates.v1',
   theme: 'miriam.theme.v1',
   fontSize: 'miriam.fontSize.v1',
   deviceId: 'miriam.deviceId.v1',
@@ -18,16 +19,24 @@ interface StoredPushPrefs {
   enabled: boolean;
   morningHour: number | null;
   eveningHour: number | null;
+  angelusHour: number | null;
 }
 
 @Injectable({ providedIn: 'root' })
 export class ReadingProgressService {
   private readonly api = inject(ApiService);
 
-  private readonly _readDates = signal<readonly string[]>(this.loadReadDates());
+  private readonly _readDates = signal<readonly string[]>(this.loadDateList(STORAGE_KEYS.readDates));
   readonly readDates = this._readDates.asReadonly();
   readonly readDatesSet = computed(() => new Set(this._readDates()));
   readonly totalReadCount = computed(() => this._readDates().length);
+
+  private readonly _angelusDates = signal<readonly string[]>(
+    this.loadDateList(STORAGE_KEYS.angelusDates),
+  );
+  readonly angelusDates = this._angelusDates.asReadonly();
+  readonly angelusDatesSet = computed(() => new Set(this._angelusDates()));
+  readonly totalAngelusCount = computed(() => this._angelusDates().length);
 
   readonly theme = signal<ThemeMode>(this.loadTheme());
   readonly fontSize = signal<FontSizeScale>(this.loadFontSize());
@@ -42,6 +51,7 @@ export class ReadingProgressService {
   readonly pushEnabled = signal<boolean>(this.initialPush.enabled);
   readonly morningHour = signal<number | null>(this.initialPush.morningHour);
   readonly eveningHour = signal<number | null>(this.initialPush.eveningHour);
+  readonly angelusHour = signal<number | null>(this.initialPush.angelusHour);
 
   constructor() {
     effect(() => {
@@ -65,6 +75,7 @@ export class ReadingProgressService {
         enabled: this.pushEnabled(),
         morningHour: this.morningHour(),
         eveningHour: this.eveningHour(),
+        angelusHour: this.angelusHour(),
       };
       this.safeSetItem(STORAGE_KEYS.pushPrefs, JSON.stringify(prefs));
     });
@@ -93,7 +104,36 @@ export class ReadingProgressService {
 
     if (this.pushEnabled()) {
       this.api
-        .updateReadStatus(this.deviceId, dateIso, isRead)
+        .updateReadStatus(this.deviceId, dateIso, isRead, 'reading')
+        .pipe(catchError(() => EMPTY))
+        .subscribe();
+    }
+  }
+
+  isAngelusDone(dateIso: string): boolean {
+    return this.angelusDatesSet().has(dateIso);
+  }
+
+  toggleAngelus(dateIso: string): boolean {
+    const nextState = !this.isAngelusDone(dateIso);
+    this.setAngelus(dateIso, nextState);
+    return nextState;
+  }
+
+  setAngelus(dateIso: string, isDone: boolean): void {
+    const current = new Set(this._angelusDates());
+    if (isDone) {
+      current.add(dateIso);
+    } else {
+      current.delete(dateIso);
+    }
+    const sorted = Array.from(current).sort();
+    this._angelusDates.set(sorted);
+    this.safeSetItem(STORAGE_KEYS.angelusDates, JSON.stringify(sorted));
+
+    if (this.pushEnabled()) {
+      this.api
+        .updateReadStatus(this.deviceId, dateIso, isDone, 'angelus')
         .pipe(catchError(() => EMPTY))
         .subscribe();
     }
@@ -117,14 +157,20 @@ export class ReadingProgressService {
     }
   }
 
-  setPushState(enabled: boolean, morningHour: number | null, eveningHour: number | null): void {
+  setPushState(
+    enabled: boolean,
+    morningHour: number | null,
+    eveningHour: number | null,
+    angelusHour: number | null,
+  ): void {
     this.pushEnabled.set(enabled);
     this.morningHour.set(morningHour);
     this.eveningHour.set(eveningHour);
+    this.angelusHour.set(angelusHour);
   }
 
-  private loadReadDates(): string[] {
-    const raw = this.safeGetItem(STORAGE_KEYS.readDates);
+  private loadDateList(key: string): string[] {
+    const raw = this.safeGetItem(key);
     if (!raw) {
       return [];
     }
@@ -167,12 +213,18 @@ export class ReadingProgressService {
           enabled: Boolean(parsed.enabled),
           morningHour: typeof parsed.morningHour === 'number' ? parsed.morningHour : null,
           eveningHour: typeof parsed.eveningHour === 'number' ? parsed.eveningHour : null,
+          angelusHour:
+            parsed.angelusHour === undefined
+              ? 12
+              : typeof parsed.angelusHour === 'number'
+                ? parsed.angelusHour
+                : null,
         };
       } catch {
         // Fall through to defaults
       }
     }
-    return { enabled: false, morningHour: 8, eveningHour: 20 };
+    return { enabled: false, morningHour: 8, eveningHour: 20, angelusHour: 12 };
   }
 
   private loadOrCreateDeviceId(): string {

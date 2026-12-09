@@ -8,6 +8,7 @@ import {
   CalendarEvent,
   PushSubscriptionInfo,
   PushSubscriptionPayload,
+  ReadStatusKind,
   TodayPayload,
 } from './models';
 
@@ -60,10 +61,11 @@ export class ApiService {
     deviceId: string,
     readDate: string,
     isRead: boolean,
+    kind: ReadStatusKind = 'reading',
   ): Observable<PushSubscriptionInfo> {
     return this.http.post<PushSubscriptionInfo>(
       `${this.baseUrl}/api/push/subscriptions/${encodeURIComponent(deviceId)}/read-status`,
-      { read_date: readDate, is_read: isRead },
+      { read_date: readDate, is_read: isRead, kind },
     );
   }
 }

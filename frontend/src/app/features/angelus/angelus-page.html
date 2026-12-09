@@ -1,0 +1,136 @@
+<article class="card prayer-card">
+  <div class="prayer-header">
+    <span class="badge badge--accent">Modlitwa wspólnotowa</span>
+    <span class="prayer-date">{{ todayLabel }}</span>
+  </div>
+
+  <h1 class="prayer-title">
+    @if (mode() === 'angelus') {
+      Anioł Pański
+    } @else {
+      Królowo Nieba, wesel się
+    }
+  </h1>
+
+  <p class="intention">
+    W intencji Wspólnoty Miriam, jej Pasterza, liderów oraz wszystkich członków i ich rodzin.
+  </p>
+
+  <div class="mode-switch" role="tablist" aria-label="Wariant modlitwy">
+    <button
+      type="button"
+      role="tab"
+      class="mode-switch__btn"
+      [class.mode-switch__btn--active]="mode() === 'angelus'"
+      [attr.aria-selected]="mode() === 'angelus'"
+      (click)="setMode('angelus')"
+    >
+      Anioł Pański
+    </button>
+    <button
+      type="button"
+      role="tab"
+      class="mode-switch__btn"
+      [class.mode-switch__btn--active]="mode() === 'regina'"
+      [attr.aria-selected]="mode() === 'regina'"
+      (click)="setMode('regina')"
+    >
+      Okres Wielkanocny
+    </button>
+  </div>
+
+  @if (mode() === 'angelus') {
+    <div class="prose prayer-body">
+      <div class="stanza">
+        <p><strong class="role">W.</strong> Anioł Pański zwiastował Pannie Maryi.</p>
+        <p><strong class="role">O.</strong> I poczęła z Ducha Świętego.</p>
+        <p class="hail-mary">
+          Zdrowaś Maryjo, łaski pełna, Pan z Tobą, błogosławionaś Ty między niewiastami i
+          błogosławiony owoc żywota Twojego, Jezus. Święta Maryjo, Matko Boża, módl się za nami
+          grzesznymi teraz i w godzinę śmierci naszej. Amen.
+        </p>
+      </div>
+
+      <div class="stanza">
+        <p><strong class="role">W.</strong> Oto ja służebnica Pańska.</p>
+        <p><strong class="role">O.</strong> Niech mi się stanie według słowa Twego.</p>
+        <p class="hail-mary">
+          Zdrowaś Maryjo, łaski pełna, Pan z Tobą, błogosławionaś Ty między niewiastami i
+          błogosławiony owoc żywota Twojego, Jezus. Święta Maryjo, Matko Boża, módl się za nami
+          grzesznymi teraz i w godzinę śmierci naszej. Amen.
+        </p>
+      </div>
+
+      <div class="stanza">
+        <p><strong class="role">W.</strong> A Słowo ciałem się stało.</p>
+        <p><strong class="role">O.</strong> I mieszkało między nami.</p>
+        <p class="hail-mary">
+          Zdrowaś Maryjo, łaski pełna, Pan z Tobą, błogosławionaś Ty między niewiastami i
+          błogosławiony owoc żywota Twojego, Jezus. Święta Maryjo, Matko Boża, módl się za nami
+          grzesznymi teraz i w godzinę śmierci naszej. Amen.
+        </p>
+      </div>
+
+      <div class="stanza">
+        <p><strong class="role">W.</strong> Módl się za nami, święta Boża Rodzicielko.</p>
+        <p><strong class="role">O.</strong> Abyśmy się stali godnymi obietnic Chrystusowych.</p>
+      </div>
+
+      <div class="closing-prayer">
+        <p>
+          <strong>Módlmy się:</strong> Łaskę Twoją prosimy Cię, Panie, racz wlać w serca nasze,
+          abyśmy, którzy za zwiastowaniem anielskim wcielenie Chrystusa, Syna Twojego, poznali,
+          przez mękę Jego i krzyż do chwały zmartwychwstania byli doprowadzeni. Przez Chrystusa,
+          Pana naszego. Amen.
+        </p>
+        <p class="gloria">
+          Chwała Ojcu i Synowi, i Duchowi Świętemu. Jak była na początku, teraz i zawsze, i na
+          wieki wieków. Amen. <em>(3×)</em>
+        </p>
+      </div>
+    </div>
+  } @else {
+    <div class="prose prayer-body">
+      <div class="stanza">
+        <p><strong class="role">W.</strong> Królowo nieba, wesel się, alleluja,</p>
+        <p><strong class="role">O.</strong> Bo Ten, któregoś zasłużyła nosić, alleluja,</p>
+        <p><strong class="role">W.</strong> Zmartwychwstał, jak powiedział, alleluja,</p>
+        <p><strong class="role">O.</strong> Módl się za nami do Boga, alleluja.</p>
+      </div>
+
+      <div class="stanza">
+        <p><strong class="role">W.</strong> Raduj się i wesel, Panno Maryjo, alleluja,</p>
+        <p><strong class="role">O.</strong> Bo zmartwychwstał Pan prawdziwie, alleluja.</p>
+      </div>
+
+      <div class="closing-prayer">
+        <p>
+          <strong>Módlmy się:</strong> Boże, któryś przez zmartwychwstanie Syna Twojego, Pana
+          naszego Jezusa Chrystusa, świat uweselić raczył, daj nam, prosimy, abyśmy przez Jego
+          Rodzicielkę, Dziewicę Maryję, dostąpili radości życia wiecznego. Przez Chrystusa, Pana
+          naszego. Amen.
+        </p>
+      </div>
+    </div>
+  }
+
+  <div class="prayer-action">
+    <button
+      type="button"
+      class="btn btn--full"
+      [class.btn--success]="isDoneToday()"
+      [class.btn--primary]="!isDoneToday()"
+      (click)="toggleToday()"
+    >
+      @if (isDoneToday()) {
+        <span>✓ Odmówiony dziś</span>
+      } @else {
+        <span>Oznacz jako odmówiony dziś</span>
+      }
+    </button>
+  </div>
+</article>
+
+<footer class="reminder-link">
+  <a routerLink="/postep">Ustaw godzinę przypomnienia o Aniele Pańskim →</a>
+</footer>

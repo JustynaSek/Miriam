@@ -79,12 +79,14 @@ def _make_sub(
     endpoint: str,
     morning: int | None = 8,
     evening: int | None = 20,
+    angelus: int | None = 12,
 ) -> PushSubscriptionUpsert:
     return PushSubscriptionUpsert(
         endpoint=endpoint,
         keys=PushSubscriptionKeys(p256dh="p256dh-key", auth="auth-secret"),
         morning_hour=morning,
         evening_hour=evening,
+        angelus_hour=angelus,
         timezone="Europe/Warsaw",
     )
 
@@ -209,3 +211,46 @@ async def test_custom_afternoon_hour_14_triggers_reminder(
     summary = await dispatch_due_reminders(db_session, sender, now_utc=afternoon_utc)
     assert summary.sent_count == 1
     assert [ep for ep, _ in sender.sent] == ["https://push.example/afternoon"]
+
+
+async def test_angelus_push_fires_on_wednesday_and_skips_when_already_prayed(
+    db_session: AsyncSession,
+) -> None:
+    await upsert_subscription(
+        db_session,
+        device_id="device-angelus-1",
+        payload=_make_sub("https://push.example/angelus-1", morning=14, evening=None, angelus=12),
+    )
+    await upsert_subscription(
+        db_session,
+        device_id="device-angelus-done",
+        payload=_make_sub(
+            "https://push.example/angelus-done",
+            morning=14,
+            evening=None,
+            angelus=12,
+        ),
+    )
+    await update_read_status(
+        db_session,
+        device_id="device-angelus-done",
+        update=ReadStatusUpdate(read_date=date(2026, 12, 9), is_read=True, kind="angelus"),
+    )
+
+    sender = FakePushSender()
+    # Wednesday 2026-12-09 11:00 UTC == 12:00 Europe/Warsaw (no daily reading, but Angelus fires!)
+    wednesday_noon = datetime(2026, 12, 9, 11, 0, tzinfo=UTC)
+
+    first = await dispatch_due_reminders(db_session, sender, now_utc=wednesday_noon)
+    assert first.sent_count == 1
+    assert first.angelus_sent_count == 1
+    assert first.skipped_already_read == 1
+    assert len(sender.sent) == 1
+    endpoint, payload = sender.sent[0]
+    assert endpoint == "https://push.example/angelus-1"
+    assert payload["notification"]["data"]["onActionClick"]["default"]["url"] == "/aniol-panski"
+
+    # Deduplicated on second run in the same hour
+    second = await dispatch_due_reminders(db_session, sender, now_utc=wednesday_noon)
+    assert second.sent_count == 0
+    assert second.angelus_sent_count == 0
