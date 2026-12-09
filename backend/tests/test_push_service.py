@@ -254,3 +254,20 @@ async def test_angelus_push_fires_on_wednesday_and_skips_when_already_prayed(
     second = await dispatch_due_reminders(db_session, sender, now_utc=wednesday_noon)
     assert second.sent_count == 0
     assert second.angelus_sent_count == 0
+
+
+def test_generate_vapid_keys_are_accepted_by_pywebpush() -> None:
+    import base64
+
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    from py_vapid import Vapid
+
+    from miriam_backend.cli import generate_vapid_keys
+
+    public_key, private_key = generate_vapid_keys()
+    vapid = Vapid.from_string(private_key)
+    derived_pub = base64.urlsafe_b64encode(
+        vapid.public_key.public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
+    ).rstrip(b"=").decode("ascii")
+
+    assert derived_pub == public_key

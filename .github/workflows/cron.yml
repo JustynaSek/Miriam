@@ -1,0 +1,65 @@
+name: Miriam Scheduled Sync & Web Push
+
+on:
+  schedule:
+    # Dispatch due Web Push reminders every hour (minute :05 avoids :00 load spikes)
+    - cron: "5 * * * *"
+    # Sync latest bulletin PDF (if new), calendar, and news twice daily (06:30 & 18:30 UTC)
+    - cron: "30 6,18 * * *"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Which endpoint to trigger"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - both
+          - sync
+          - push
+
+jobs:
+  run-scheduled-tasks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate required secrets
+        env:
+          APP_URL: ${{ secrets.MIRIAM_APP_URL }}
+          SYNC_KEY: ${{ secrets.SYNC_API_KEY }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$SYNC_KEY" ]; then
+            echo "Missing GitHub Actions secrets: MIRIAM_APP_URL and/or SYNC_API_KEY."
+            exit 1
+          fi
+
+      - name: Sync bulletin, calendar, and news
+        if: >-
+          (github.event_name == 'schedule' && github.event.schedule == '30 6,18 * * *') ||
+          (github.event_name == 'workflow_dispatch' &&
+            (inputs.action == 'sync' || inputs.action == 'both'))
+        env:
+          APP_URL: ${{ secrets.MIRIAM_APP_URL }}
+          SYNC_KEY: ${{ secrets.SYNC_API_KEY }}
+        run: |
+          BASE_URL="${APP_URL%/}"
+          curl -fsS --retry 3 --retry-delay 5 --max-time 120 \
+            -X POST \
+            -H "X-Sync-Key: ${SYNC_KEY}" \
+            "${BASE_URL}/api/internal/sync"
+          echo ""
+
+      - name: Dispatch due Web Push reminders
+        if: >-
+          (github.event_name == 'schedule' && github.event.schedule == '5 * * * *') ||
+          (github.event_name == 'workflow_dispatch' &&
+            (inputs.action == 'push' || inputs.action == 'both'))
+        env:
+          APP_URL: ${{ secrets.MIRIAM_APP_URL }}
+          SYNC_KEY: ${{ secrets.SYNC_API_KEY }}
+        run: |
+          BASE_URL="${APP_URL%/}"
+          curl -fsS --retry 3 --retry-delay 5 --max-time 60 \
+            -X POST \
+            -H "X-Sync-Key: ${SYNC_KEY}" \
+            "${BASE_URL}/api/internal/dispatch-push"
+          echo ""
