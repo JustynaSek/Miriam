@@ -19,10 +19,12 @@ from miriam_backend.api.deps import (
 )
 from miriam_backend.config import Settings
 from miriam_backend.fetcher import MiriamFetcher
-from miriam_backend.models import Bulletin, CalendarEvent
+from miriam_backend.models import Bulletin, CalendarEvent, CommunityInfo, NewsPost
 from miriam_backend.services.content_service import (
     TodayPayload,
+    get_community_info,
     get_current_bulletin,
+    get_news_posts,
     get_today_payload,
     get_upcoming_calendar,
 )
@@ -98,6 +100,29 @@ async def read_calendar(
     """Return upcoming community meetings from `from_date` (defaults to today in Warsaw)."""
     resolved_date = from_date or _today_warsaw()
     return await get_upcoming_calendar(session, from_date=resolved_date)
+
+
+@router.get("/news", response_model=list[NewsPost], tags=["content"])
+async def read_news(
+    session: Annotated[AsyncSession, Depends(get_session)],
+    limit: Annotated[int, Query(ge=1, le=30)] = 10,
+) -> list[NewsPost]:
+    """Return recent community news articles synced from `miriam.rzeszow.pl/aktualnosci/`."""
+    return await get_news_posts(session, limit=limit)
+
+
+@router.get("/contact", response_model=CommunityInfo, tags=["content"])
+async def read_contact(
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> CommunityInfo:
+    """Return community leadership, ministry animators, and SMS Prayer Emergency details."""
+    info = await get_community_info(session)
+    if info is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Community contact info has not been synchronized yet.",
+        )
+    return info
 
 
 @router.get(

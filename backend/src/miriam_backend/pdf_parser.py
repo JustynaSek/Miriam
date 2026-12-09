@@ -17,11 +17,11 @@ Your task is to convert a two-column A4 printable PDF bulletin into structured J
 strictly following the output schema.
 
 Rules:
-1. IGNORE layout boilerplate:
-   - Ignore the left sidebar column ("Struktura Wspólnoty", "Animatorzy diakonii",
-     meeting venue note, community phone number).
-   - Ignore the repeating "Regulamin korzystania z Pogotowia Modlitewnego" (points a-h),
-     the weekly update note, and editor contact footer.
+1. SEPARATE sidebar/footer metadata from main formation content:
+   - Do NOT mix the left sidebar ("Struktura Wspólnoty", "Animatorzy diakonii",
+     meeting venue note, community phone) or the repeating "Regulamin korzystania z
+     Pogotowia Modlitewnego" into `readings` or `announcements`.
+   - Instead, extract them cleanly into the dedicated `community_info` object!
 2. Header metadata (page 1):
    - Extract `issue_number` (integer, e.g. from "NUMER 765").
    - Extract `issue_date` strictly from the date printed at the top of page 1
@@ -47,9 +47,17 @@ Rules:
    - Format the full daily reflection cleanly in `body_markdown` (keep subsection
      headings as `### Heading` if the PDF uses subsections).
 5. Announcements (`announcements`):
-   - Extract each numbered item from the "Ogłoszenia" section (order = 1, 2, ...).
+   - Extract each numbered item from the "Ogłoszenia" section (order = 1, 2, ...),
+     excluding the repeating "Regulamin korzystania z Pogotowia Modlitewnego".
    - Give each announcement a concise Polish `title`, clean `body_markdown`, and
      reconstruct any line-wrapped URLs into `links`.
+6. Community contacts (`community_info`):
+   - Extract `meeting_place`, `prayer_emergency_sms_number` (community/Pogotowie
+     Modlitewne SMS phone number, normalized like "884-315-151"),
+     `prayer_emergency_rules` (points a-h from the Regulamin),
+     `community_email`, `website_url`, `facebook_url`, `editor_name`,
+     `leaders` (from "Struktura Wspólnoty": role, name, optional phone/email),
+     and `ministries` (from "Animatorzy diakonii": ministry name and animator name).
 """.strip()
 
 USER_PROMPT = (

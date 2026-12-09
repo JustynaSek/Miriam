@@ -1,10 +1,119 @@
+<div class="tab-switch" role="tablist" aria-label="Widok ogłoszeń i spotkań">
+  <button
+    type="button"
+    role="tab"
+    class="tab-switch__btn"
+    [class.tab-switch__btn--active]="activeTab() === 'announcements'"
+    [attr.aria-selected]="activeTab() === 'announcements'"
+    (click)="setTab('announcements')"
+  >
+    Ogłoszenia i aktualności
+  </button>
+  <button
+    type="button"
+    role="tab"
+    class="tab-switch__btn"
+    [class.tab-switch__btn--active]="activeTab() === 'calendar'"
+    [attr.aria-selected]="activeTab() === 'calendar'"
+    (click)="setTab('calendar')"
+  >
+    Kalendarz spotkań
+  </button>
+</div>
+
 @if (loading()) {
   <section class="card state-box" aria-busy="true">
-    <p>Ładowanie spotkań i ogłoszeń…</p>
+    <p>Ładowanie ogłoszeń i spotkań…</p>
+  </section>
+} @else if (activeTab() === 'announcements') {
+  @if (closestEvent(); as closest) {
+    <article class="card closest-mini">
+      <div class="closest-mini__top">
+        <span class="badge badge--accent">Najbliższe spotkanie</span>
+        <button type="button" class="inline-link" (click)="setTab('calendar')">
+          Pełny kalendarz →
+        </button>
+      </div>
+      <div class="event-date">{{ closest.raw_date }}</div>
+      <div class="closest-mini__title">{{ closest.title }}</div>
+    </article>
+  }
+
+  <section class="section">
+    <div class="section-header">
+      <h1 class="section-title">Ogłoszenia z biuletynu</h1>
+      @if (bulletin(); as current) {
+        <span class="meta-issue">Nr {{ current.issue_number }}</span>
+      }
+    </div>
+
+    @if (bulletin(); as current) {
+      @if (current.announcements.length > 0) {
+        <div class="announcements-list">
+          @for (ann of current.announcements; track ann.order) {
+            <article class="card announcement-card">
+              <h2 class="announcement-title">{{ ann.order }}. {{ ann.title }}</h2>
+              <div class="prose" [innerHTML]="ann.body_markdown | safeMarkdown"></div>
+            </article>
+          }
+        </div>
+      } @else {
+        <div class="card state-box">
+          <p>W aktualnym biuletynie nie ma dodatkowych ogłoszeń.</p>
+        </div>
+      }
+
+      <footer class="pdf-footer">
+        <a [href]="current.pdf_url" target="_blank" rel="noopener noreferrer">
+          Otwórz oryginalny PDF biuletynu
+        </a>
+      </footer>
+    } @else {
+      <div class="card state-box">
+        <p>Biuletyn nie został jeszcze zsynchronizowany.</p>
+      </div>
+    }
+  </section>
+
+  <section class="section">
+    <div class="section-header">
+      <h2 class="section-title">Aktualności ze strony Miriam</h2>
+      <a
+        class="meta-link"
+        href="https://miriam.rzeszow.pl/aktualnosci/"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Wszystkie →
+      </a>
+    </div>
+
+    @if (newsPosts().length > 0) {
+      <div class="news-list">
+        @for (post of newsPosts(); track post.wp_id) {
+          <article class="card news-card">
+            <div class="event-date">{{ formatPostDate(post.published_at) }}</div>
+            <h3 class="news-title">
+              <a [href]="post.url" target="_blank" rel="noopener noreferrer">{{ post.title }}</a>
+            </h3>
+            @if (post.excerpt) {
+              <p class="news-excerpt">{{ post.excerpt }}</p>
+            }
+            <a class="news-more" [href]="post.url" target="_blank" rel="noopener noreferrer">
+              Czytaj wpis na stronie →
+            </a>
+          </article>
+        }
+      </div>
+    } @else {
+      <div class="card state-box">
+        <p>Brak zsynchronizowanych aktualności ze strony.</p>
+      </div>
+    }
   </section>
 } @else {
   <section class="section">
-    <h1 class="section-title">Spotkania wspólnoty</h1>
+    <h1 class="section-title">Kalendarz spotkań</h1>
 
     @if (closestEvent(); as closest) {
       <article class="card closest-card">
@@ -32,42 +141,6 @@
             }
           </article>
         }
-      </div>
-    }
-  </section>
-
-  <section class="section">
-    <div class="section-header">
-      <h2 class="section-title">Ogłoszenia z biuletynu</h2>
-      @if (bulletin(); as current) {
-        <span class="meta-issue">Nr {{ current.issue_number }}</span>
-      }
-    </div>
-
-    @if (bulletin(); as current) {
-      @if (current.announcements.length > 0) {
-        <div class="announcements-list">
-          @for (ann of current.announcements; track ann.order) {
-            <article class="card announcement-card">
-              <h3 class="announcement-title">{{ ann.order }}. {{ ann.title }}</h3>
-              <div class="prose" [innerHTML]="ann.body_markdown | safeMarkdown"></div>
-            </article>
-          }
-        </div>
-      } @else {
-        <div class="card state-box">
-          <p>W aktualnym biuletynie nie ma dodatkowych ogłoszeń.</p>
-        </div>
-      }
-
-      <footer class="pdf-footer">
-        <a [href]="current.pdf_url" target="_blank" rel="noopener noreferrer">
-          Otwórz oryginalny PDF biuletynu
-        </a>
-      </footer>
-    } @else {
-      <div class="card state-box">
-        <p>Biuletyn nie został jeszcze zsynchronizowany.</p>
       </div>
     }
   </section>

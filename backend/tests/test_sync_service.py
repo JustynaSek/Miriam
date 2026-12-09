@@ -13,7 +13,9 @@ from miriam_backend.db.session import create_engine, create_session_factory
 from miriam_backend.fetcher import MiriamFetcher
 from miriam_backend.models import DAY_ORDER, Announcement, Bulletin
 from miriam_backend.services.content_service import (
+    get_community_info,
     get_current_bulletin,
+    get_news_posts,
     get_today_payload,
     get_upcoming_calendar,
 )
@@ -70,6 +72,23 @@ def _formation_output() -> dict[str, object]:
                 "links": ["https://miriam.rzeszow.pl/kalendarz/"],
             }
         ],
+        "community_info": {
+            "meeting_place": "Dom Diecezjalny Tabor, ul. Połonińska 25",
+            "prayer_emergency_sms_number": "884-315-151",
+            "prayer_emergency_rules": ["Max. liczba znaków 160 (1 SMS)."],
+            "community_email": "miriam.rzeszow@gmail.com",
+            "leaders": [
+                {
+                    "role": "Lider",
+                    "name": "Marcin Zacharski",
+                    "phone": "668-451-691",
+                    "email": "marcin.zacharski@interia.pl",
+                }
+            ],
+            "ministries": [
+                {"ministry": "diakonia medialna", "animator": "Klaudia Winiarska – Przydział"}
+            ],
+        },
     }
 
 
@@ -95,6 +114,19 @@ async def test_run_full_sync_is_idempotent_and_powers_content_queries(
         nonlocal pdf_download_calls
         if request.url.path == "/wp-json/wp/v2/pages":
             return httpx.Response(200, json=[{"id": 2500, "content": {"rendered": YEAR_HTML}}])
+        if request.url.path == "/wp-json/wp/v2/posts":
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": 3412,
+                        "date_gmt": "2026-12-03T18:30:00",
+                        "link": "https://miriam.rzeszow.pl/2026/12/relacja/",
+                        "title": {"rendered": "Relacja ze spotkania"},
+                        "excerpt": {"rendered": "<p>Krótki opis spotkania.</p>"},
+                    }
+                ],
+            )
         if request.url.path == "/kalendarz/":
             return httpx.Response(200, text=CALENDAR_HTML)
         if request.url.path.endswith("/765.pdf"):
@@ -110,6 +142,7 @@ async def test_run_full_sync_is_idempotent_and_powers_content_queries(
         assert first.latest_issue_number == 765
         assert first.bulletin_parsed is True
         assert first.calendar_events_count == 2
+        assert first.news_posts_count == 1
         assert pdf_download_calls == 1
 
         # Second sync must skip PDF download & LLM call because issue 765 is already stored.
@@ -141,6 +174,16 @@ async def test_run_full_sync_is_idempotent_and_powers_content_queries(
     upcoming = await get_upcoming_calendar(db_session, from_date=date(2026, 12, 10))
     assert len(upcoming) == 1
     assert upcoming[0].event_date == date(2026, 12, 16)
+
+    news = await get_news_posts(db_session)
+    assert len(news) == 1
+    assert news[0].title == "Relacja ze spotkania"
+
+    contact = await get_community_info(db_session)
+    assert contact is not None
+    assert contact.prayer_emergency_sms_number == "884-315-151"
+    assert contact.source_issue_number == 765
+    assert contact.ministries[0].ministry == "diakonia medialna"
 
 
 async def test_today_payload_handles_announcements_only_week(db_session: AsyncSession) -> None:

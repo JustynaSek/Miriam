@@ -79,6 +79,16 @@ def _mock_formation_args() -> dict[str, object]:
                 "links": [],
             }
         ],
+        "community_info": {
+            "meeting_place": "DD Tabor",
+            "prayer_emergency_sms_number": "884-315-151",
+            "prayer_emergency_rules": ["Max 160 znaków (1 SMS)."],
+            "community_email": "miriam.rzeszow@gmail.com",
+            "leaders": [{"role": "Pasterz", "name": "ks. Damian Ziemba", "phone": "791-386-047"}],
+            "ministries": [
+                {"ministry": "diakonia medialna", "animator": "Klaudia Winiarska – Przydział"}
+            ],
+        },
     }
 
 
@@ -96,6 +106,19 @@ async def api_client() -> AsyncIterator[httpx.AsyncClient]:
     def wp_handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/wp-json/wp/v2/pages":
             return httpx.Response(200, json=[{"id": 2500, "content": {"rendered": YEAR_HTML}}])
+        if request.url.path == "/wp-json/wp/v2/posts":
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": 3412,
+                        "date_gmt": "2026-12-03T18:30:00",
+                        "link": "https://miriam.rzeszow.pl/2026/12/relacja/",
+                        "title": {"rendered": "Aktualność ze strony"},
+                        "excerpt": {"rendered": "<p>Opis wpisu.</p>"},
+                    }
+                ],
+            )
         if request.url.path == "/kalendarz/":
             return httpx.Response(200, text=CALENDAR_HTML)
         if request.url.path.endswith("/765.pdf"):
@@ -175,6 +198,16 @@ async def test_internal_sync_requires_valid_key_and_populates_content_endpoints(
     assert calendar.status_code == 200
     assert len(calendar.json()) == 1
     assert calendar.json()[0]["title"] == "Wieczór Charyzmatyczny"
+
+    news = await api_client.get("/api/news")
+    assert news.status_code == 200
+    assert len(news.json()) == 1
+    assert news.json()[0]["title"] == "Aktualność ze strony"
+
+    contact = await api_client.get("/api/contact")
+    assert contact.status_code == 200
+    assert contact.json()["prayer_emergency_sms_number"] == "884-315-151"
+    assert contact.json()["leaders"][0]["name"] == "ks. Damian Ziemba"
 
 
 async def test_push_subscription_lifecycle_and_dispatch(api_client: httpx.AsyncClient) -> None:

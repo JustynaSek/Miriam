@@ -1,6 +1,6 @@
 """Domain and extraction Pydantic v2 models for Miriam Companion."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -70,6 +70,65 @@ class CalendarEvent(BaseModel):
     is_closest: bool = False
 
 
+class NewsPost(BaseModel):
+    """Community news/announcement article fetched from WordPress `/aktualnosci/`."""
+
+    model_config = ConfigDict(frozen=True)
+
+    wp_id: int = Field(ge=1)
+    published_at: datetime
+    title: str = Field(min_length=1)
+    excerpt: str = ""
+    url: str = Field(min_length=1)
+
+
+class CommunityLeader(BaseModel):
+    """Role in the community leadership structure (Pasterz, Lider, V-ce lider)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    role: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    phone: str | None = None
+    email: str | None = None
+
+
+class MinistryAnimator(BaseModel):
+    """Ministry (diakonia) and its animator listed in the bulletin sidebar."""
+
+    model_config = ConfigDict(frozen=True)
+
+    ministry: str = Field(min_length=1)
+    animator: str = Field(min_length=1)
+
+
+class CommunityInfo(BaseModel):
+    """Community contacts, leadership, ministry animators, and SMS Prayer Emergency info."""
+
+    model_config = ConfigDict(frozen=True)
+
+    meeting_place: str | None = None
+    prayer_emergency_sms_number: str | None = None
+    prayer_emergency_rules: list[str] = Field(default_factory=list)
+    community_email: str | None = None
+    website_url: str | None = None
+    facebook_url: str | None = None
+    intercessory_prayer_url: str = "https://miriam.rzeszow.pl/modlitwa-wstawiennicza/"
+    editor_name: str | None = None
+    leaders: list[CommunityLeader] = Field(default_factory=list)
+    ministries: list[MinistryAnimator] = Field(default_factory=list)
+    source_issue_number: int | None = None
+
+    def has_meaningful_data(self) -> bool:
+        """Return True if at least one core contact field was extracted."""
+        return bool(
+            self.prayer_emergency_sms_number
+            or self.leaders
+            or self.ministries
+            or self.community_email
+        )
+
+
 class Announcement(BaseModel):
     """Single community announcement extracted from a bulletin PDF."""
 
@@ -113,6 +172,7 @@ class BulletinExtraction(BaseModel):
     pastor_intro: str | None = None
     readings: list[ExtractedDailyReading] = Field(default_factory=list)
     announcements: list[Announcement] = Field(default_factory=list)
+    community_info: CommunityInfo | None = None
 
     @model_validator(mode="after")
     def validate_readings_consistency(self) -> "BulletinExtraction":
@@ -145,6 +205,7 @@ class Bulletin(BaseModel):
     pastor_intro: str | None = None
     readings: list[DailyReading] = Field(default_factory=list)
     announcements: list[Announcement] = Field(default_factory=list)
+    community_info: CommunityInfo | None = None
     validation_warnings: list[str] = Field(default_factory=list)
 
     @classmethod
@@ -182,6 +243,14 @@ class Bulletin(BaseModel):
                 f"(missing: {', '.join(missing)})."
             )
 
+        community_info = (
+            extraction.community_info.model_copy(
+                update={"source_issue_number": extraction.issue_number}
+            )
+            if extraction.community_info is not None
+            else None
+        )
+
         return cls(
             issue_number=extraction.issue_number,
             issue_date=extraction.issue_date,
@@ -191,5 +260,6 @@ class Bulletin(BaseModel):
             pastor_intro=extraction.pastor_intro,
             readings=enriched_readings,
             announcements=extraction.announcements,
+            community_info=community_info,
             validation_warnings=warnings,
         )

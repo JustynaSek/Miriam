@@ -22,7 +22,7 @@ describe('App', () => {
     }).compileComponents();
   });
 
-  it('should create the app shell with brand and 4 navigation tabs', () => {
+  it('should create the app shell with brand and 5 navigation tabs', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
 
@@ -32,6 +32,6 @@ describe('App', () => {
     const navLabels = Array.from(compiled.querySelectorAll('.bottom-nav__item span')).map((el) =>
       el.textContent?.trim(),
     );
-    expect(navLabels).toEqual(['Dzisiaj', 'Anioł Pański', 'Spotkania', 'Postęp']);
+    expect(navLabels).toEqual(['Dzisiaj', 'Anioł Pański', 'Ogłoszenia', 'Kontakt', 'Postęp']);
   });
 });

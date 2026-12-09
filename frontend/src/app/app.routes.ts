@@ -14,10 +14,21 @@ export const routes: Routes = [
     title: 'Anioł Pański · Biuletyn Miriam',
   },
   {
-    path: 'spotkania',
+    path: 'ogloszenia',
     loadComponent: () =>
       import('./features/events/events-page').then((m) => m.EventsPageComponent),
-    title: 'Spotkania i ogłoszenia · Biuletyn Miriam',
+    title: 'Ogłoszenia i spotkania · Biuletyn Miriam',
+  },
+  {
+    path: 'spotkania',
+    redirectTo: 'ogloszenia',
+    pathMatch: 'full',
+  },
+  {
+    path: 'kontakt',
+    loadComponent: () =>
+      import('./features/contact/contact-page').then((m) => m.ContactPageComponent),
+    title: 'Kontakt i Pogotowie · Biuletyn Miriam',
   },
   {
     path: 'postep',
