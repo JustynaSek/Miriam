@@ -2,22 +2,20 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 0.85rem;
-  padding: 0.6rem 0.9rem;
-  background: var(--bg-subtle);
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-bottom: 0.9rem;
+  padding: 0.65rem 0.9rem;
+  background: var(--bg-accent-soft);
+  border: 1px solid var(--accent);
   border-radius: var(--radius-sm);
   font-size: 0.88rem;
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 
-.link-btn {
-  border: none;
-  background: none;
-  color: var(--accent);
-  font-weight: 700;
-  font-size: 0.88rem;
-  padding: 0.15rem 0.35rem;
+.date-banner__btn {
+  padding: 0.4rem 0.8rem;
+  font-size: 0.84rem;
 }
 
 .reading-card,

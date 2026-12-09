@@ -191,3 +191,21 @@ async def test_upsert_replaces_stale_device_id_sharing_same_endpoint(
     assert info.device_id == "new-device-2222"
     assert info.morning_hour == 9
     assert await db_session.get(PushSubscriptionRow, "old-device-1111") is None
+
+
+async def test_custom_afternoon_hour_14_triggers_reminder(
+    db_session: AsyncSession,
+) -> None:
+    await upsert_subscription(
+        db_session,
+        device_id="device-afternoon-14",
+        payload=_make_sub("https://push.example/afternoon", morning=14, evening=None),
+    )
+
+    sender = FakePushSender()
+    # 13:00 UTC in December == 14:00 Europe/Warsaw (CET)
+    afternoon_utc = datetime(2026, 12, 10, 13, 5, tzinfo=UTC)
+
+    summary = await dispatch_due_reminders(db_session, sender, now_utc=afternoon_utc)
+    assert summary.sent_count == 1
+    assert [ep for ep, _ in sender.sent] == ["https://push.example/afternoon"]

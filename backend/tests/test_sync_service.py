@@ -127,7 +127,7 @@ async def test_run_full_sync_is_idempotent_and_powers_content_queries(
     assert thursday.status == "reading"
     assert thursday.reading is not None
     assert thursday.reading.day_of_week == "czwartek"
-    assert thursday.previous_reading_date is None
+    assert thursday.previous_reading_date == date(2026, 12, 9)
     assert thursday.next_reading_date == date(2026, 12, 11)
 
     wednesday = await get_today_payload(db_session, target_date=date(2026, 12, 9))

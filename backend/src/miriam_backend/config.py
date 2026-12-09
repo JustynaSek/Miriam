@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,14 +13,18 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
     gemini_api_key: str | None = None
-    model_fast: str = "google-gla:gemini-2.5-flash"
+    model_fast: str = "google:gemini-3.8-flash"
     miriam_base_url: str = "https://miriam.rzeszow.pl"
     http_timeout_seconds: float = 20.0
 
-    database_url: str = "sqlite+aiosqlite:///./miriam.db"
+    database_url: str = Field(
+        default="sqlite+aiosqlite:///./miriam.db",
+        validation_alias="MIRIAM_DATABASE_URL",
+    )
     cors_origins: str = "http://localhost:4200"
     sync_api_key: str | None = None
 
