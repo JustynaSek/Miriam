@@ -1,6 +1,7 @@
 """End-to-end FastAPI tests using ASGITransport, in-memory SQLite, and DI overrides."""
 
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -260,3 +261,38 @@ async def test_push_subscription_lifecycle_and_dispatch(api_client: httpx.AsyncC
         json={"read_date": "2026-12-10", "is_read": True},
     )
     assert missing_read.status_code == 404
+
+
+async def test_spa_static_serving_and_api_404_isolation(tmp_path: Path) -> None:
+    (tmp_path / "index.html").write_text("<html><body>Miriam PWA</body></html>", encoding="utf-8")
+    (tmp_path / "manifest.webmanifest").write_text('{"name":"Miriam"}', encoding="utf-8")
+    (tmp_path / "main-abc123.js").write_text("console.log('ok');", encoding="utf-8")
+
+    settings = Settings(
+        miriam_database_url="sqlite+aiosqlite:///:memory:",
+        static_dir=str(tmp_path),
+    )
+    app = create_app(settings)
+
+    async with app.router.lifespan_context(app):
+        transport = ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            home = await client.get("/")
+            assert home.status_code == 200
+            assert "Miriam PWA" in home.text
+            assert home.headers["cache-control"] == "no-cache"
+
+            spa_route = await client.get("/aniol-panski")
+            assert spa_route.status_code == 200
+            assert "Miriam PWA" in spa_route.text
+
+            manifest = await client.get("/manifest.webmanifest")
+            assert manifest.status_code == 200
+            assert manifest.headers["cache-control"] == "no-cache"
+
+            asset = await client.get("/main-abc123.js")
+            assert asset.status_code == 200
+            assert "immutable" in asset.headers["cache-control"]
+
+            missing_api = await client.get("/api/does-not-exist")
+            assert missing_api.status_code == 404

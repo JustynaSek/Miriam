@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     http_timeout_seconds: float = 20.0
 
     miriam_database_url: str = "sqlite+aiosqlite:///./miriam.db"
+    static_dir: str | None = None
     cors_origins: str = "http://localhost:4200"
     sync_api_key: str | None = None
 

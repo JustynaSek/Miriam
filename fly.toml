@@ -1,0 +1,35 @@
+app = 'miriam-companion'
+primary_region = 'fra'
+
+[build]
+  dockerfile = 'Dockerfile'
+
+[env]
+  MIRIAM_BASE_URL = 'https://miriam.rzeszow.pl'
+  MIRIAM_DATABASE_URL = 'sqlite+aiosqlite:////data/miriam.db'
+  MODEL_FAST = 'google:gemini-3.8-flash'
+  STATIC_DIR = '/app/static'
+  VAPID_SUBJECT = 'mailto:miriam.rzeszow@gmail.com'
+
+[[mounts]]
+  source = 'miriam_data'
+  destination = '/data'
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ['app']
+
+  [[http_service.checks]]
+    grace_period = '10s'
+    interval = '30s'
+    method = 'GET'
+    path = '/api/health'
+    timeout = '5s'
+
+[[vm]]
+  size = 'shared-cpu-1x'
+  memory = '512mb'

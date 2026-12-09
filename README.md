@@ -39,6 +39,9 @@ Aplikacja mobilna **PWA** (Angular 20) + lekki backend **Python** (FastAPI + Pyd
 
 ## Struktura repozytorium
 - `docs/SPEC.md` — specyfikacja źródeł danych, schematów, architektury i roadmapy (w tym Przyszła Faza: Pogotowie Modlitewne 2.0).
+- `docs/DEPLOY_FLY.md` — instrukcja wdrożenia na Fly.io (1 kontener, bez lokalnego Dockera) + darmowy cron w GitHub Actions.
+- `Dockerfile`, `docker-entrypoint.sh`, `fly.toml` — konfiguracja produkcyjnego kontenera (Angular PWA + FastAPI + SQLite na wolumenie `/data`).
+- `.github/workflows/cron.yml` — automatyczna synchronizacja (2× dziennie) i wysyłka Web Push (co godzinę).
 - `backend/` — API FastAPI, modele ORM, migracje Alembic, parser PDF/HTML i testy `pytest`.
 - `frontend/` — aplikacja mobilna Angular 20 PWA i testy Jasmine/Karma.
 
