@@ -103,10 +103,13 @@ class PushSubscriptionRow(Base):
     auth: Mapped[str] = mapped_column(String(255))
     morning_hour: Mapped[int | None] = mapped_column(Integer, nullable=True, default=8)
     evening_hour: Mapped[int | None] = mapped_column(Integer, nullable=True, default=20)
+    angelus_hour: Mapped[int | None] = mapped_column(Integer, nullable=True, default=12)
     timezone: Mapped[str] = mapped_column(String(64), default="Europe/Warsaw")
     last_read_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     last_notified_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     last_notified_slot: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    last_angelus_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    last_angelus_notified_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(

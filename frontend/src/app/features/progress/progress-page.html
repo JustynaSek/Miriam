@@ -77,7 +77,7 @@
 
     <div class="form-grid">
       <label class="field">
-        <span>Główne przypomnienie</span>
+        <span>Główne przypomnienie o biuletynie</span>
         <select [(ngModel)]="selectedMorning" [disabled]="push.busy()">
           <option [ngValue]="null">Wyłączone</option>
           @for (h of allHours; track h) {
@@ -87,8 +87,18 @@
       </label>
 
       <label class="field">
-        <span>Drugie przypomnienie (opcjonalne, jeśli nadal nieprzeczytane)</span>
+        <span>Drugie przypomnienie o biuletynie (opcjonalne)</span>
         <select [(ngModel)]="selectedEvening" [disabled]="push.busy()">
+          <option [ngValue]="null">Wyłączone</option>
+          @for (h of allHours; track h) {
+            <option [ngValue]="h">{{ formatHour(h) }}</option>
+          }
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Modlitwa „Anioł Pański” (codziennie)</span>
+        <select [(ngModel)]="selectedAngelus" [disabled]="push.busy()">
           <option [ngValue]="null">Wyłączone</option>
           @for (h of allHours; track h) {
             <option [ngValue]="h">{{ formatHour(h) }}</option>
@@ -99,7 +109,7 @@
 
     @if (hasDuplicateHours()) {
       <p class="feedback feedback--err" role="alert">
-        Wybierz dwie różne godziny albo wyłącz drugie przypomnienie.
+        Wybierz dwie różne godziny dla biuletynu albo wyłącz drugie przypomnienie.
       </p>
     }
 
@@ -107,11 +117,7 @@
       <button
         type="button"
         class="btn btn--primary"
-        [disabled]="
-          push.busy() ||
-          hasDuplicateHours() ||
-          (selectedMorning === null && selectedEvening === null)
-        "
+        [disabled]="push.busy() || hasDuplicateHours() || !hasAnyReminderSelected()"
         (click)="savePushSettings()"
       >
         @if (progress.pushEnabled()) {

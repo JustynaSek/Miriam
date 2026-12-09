@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from miriam_backend.db.models import DailyReadingRow, PushSubscriptionRow
 
 ReminderSlot = Literal["morning", "evening"]
+ReadStatusKind = Literal["reading", "angelus"]
 
 
 class PushDeliveryError(RuntimeError):
@@ -94,6 +95,7 @@ class PushSubscriptionUpsert(BaseModel):
     keys: PushSubscriptionKeys
     morning_hour: int | None = Field(default=8, ge=0, le=23)
     evening_hour: int | None = Field(default=20, ge=0, le=23)
+    angelus_hour: int | None = Field(default=12, ge=0, le=23)
     timezone: str = Field(default="Europe/Warsaw", min_length=1, max_length=64)
 
     @field_validator("timezone")
@@ -114,18 +116,21 @@ class PushSubscriptionInfo(BaseModel):
     device_id: str
     morning_hour: int | None
     evening_hour: int | None
+    angelus_hour: int | None
     timezone: str
     last_read_date: date | None
+    last_angelus_date: date | None
     is_active: bool
 
 
 class ReadStatusUpdate(BaseModel):
-    """Anonymous signal indicating whether today's reading was marked as read on a device."""
+    """Anonymous signal indicating whether today's reading or Angelus was completed on a device."""
 
     model_config = ConfigDict(frozen=True)
 
     read_date: date
     is_read: bool = True
+    kind: ReadStatusKind = "reading"
 
 
 class PushDispatchSummary(BaseModel):
@@ -135,6 +140,7 @@ class PushDispatchSummary(BaseModel):
 
     checked_subscriptions: int
     sent_count: int
+    angelus_sent_count: int = 0
     skipped_already_read: int
     skipped_no_reading: int
     deactivated_count: int
@@ -146,8 +152,10 @@ def _row_to_info(row: PushSubscriptionRow) -> PushSubscriptionInfo:
         device_id=row.device_id,
         morning_hour=row.morning_hour,
         evening_hour=row.evening_hour,
+        angelus_hour=row.angelus_hour,
         timezone=row.timezone,
         last_read_date=row.last_read_date,
+        last_angelus_date=row.last_angelus_date,
         is_active=row.is_active,
     )
 
@@ -179,6 +187,7 @@ async def upsert_subscription(
             auth=payload.keys.auth,
             morning_hour=payload.morning_hour,
             evening_hour=payload.evening_hour,
+            angelus_hour=payload.angelus_hour,
             timezone=payload.timezone,
             is_active=True,
             created_at=now,
@@ -191,6 +200,7 @@ async def upsert_subscription(
         row.auth = payload.keys.auth
         row.morning_hour = payload.morning_hour
         row.evening_hour = payload.evening_hour
+        row.angelus_hour = payload.angelus_hour
         row.timezone = payload.timezone
         row.is_active = True
         row.updated_at = now
@@ -220,11 +230,18 @@ async def update_read_status(
     if row is None:
         return None
 
-    if update.is_read:
-        if row.last_read_date is None or update.read_date >= row.last_read_date:
-            row.last_read_date = update.read_date
-    elif row.last_read_date == update.read_date:
-        row.last_read_date = None
+    if update.kind == "angelus":
+        if update.is_read:
+            if row.last_angelus_date is None or update.read_date >= row.last_angelus_date:
+                row.last_angelus_date = update.read_date
+        elif row.last_angelus_date == update.read_date:
+            row.last_angelus_date = None
+    else:
+        if update.is_read:
+            if row.last_read_date is None or update.read_date >= row.last_read_date:
+                row.last_read_date = update.read_date
+        elif row.last_read_date == update.read_date:
+            row.last_read_date = None
 
     row.updated_at = datetime.now(UTC)
     await session.commit()
@@ -262,6 +279,27 @@ def _build_ngsw_notification_payload(
     }
 
 
+def _build_angelus_notification_payload(local_date: date) -> dict[str, Any]:
+    """Build a Web Push payload for the daily Angelus prayer opening `/aniol-panski`."""
+    return {
+        "notification": {
+            "title": "Anioł Pański za Wspólnotę Miriam",
+            "body": "Chwila modlitwy w intencji wspólnoty — kliknij, aby otworzyć treść.",
+            "tag": f"miriam-angelus-{local_date.isoformat()}",
+            "data": {
+                "date": local_date.isoformat(),
+                "kind": "angelus",
+                "onActionClick": {
+                    "default": {
+                        "operation": "navigateLastFocusedOrOpen",
+                        "url": "/aniol-panski",
+                    }
+                },
+            },
+        }
+    }
+
+
 def _match_reminder_slot(sub: PushSubscriptionRow, local_hour: int) -> ReminderSlot | None:
     if sub.morning_hour is not None and sub.morning_hour == local_hour:
         return "morning"
@@ -276,7 +314,7 @@ async def dispatch_due_reminders(
     *,
     now_utc: datetime | None = None,
 ) -> PushDispatchSummary:
-    """Send Web Push reminders to active devices whose scheduled hour matches `now_utc`."""
+    """Send Web Push reminders (bulletin readings & daily Angelus) due at `now_utc`."""
     current_utc = now_utc or datetime.now(UTC)
     if current_utc.tzinfo is None:
         current_utc = current_utc.replace(tzinfo=UTC)
@@ -289,6 +327,7 @@ async def dispatch_due_reminders(
 
     reading_cache: dict[date, DailyReadingRow | None] = {}
     sent_count = 0
+    angelus_sent_count = 0
     skipped_already_read = 0
     skipped_no_reading = 0
     deactivated_count = 0
@@ -302,53 +341,80 @@ async def dispatch_due_reminders(
 
         local_now = current_utc.astimezone(tz)
         local_date = local_now.date()
+
+        # 1) Daily formation reading reminder (only on days with a bulletin reading)
         slot = _match_reminder_slot(sub, local_now.hour)
-        if slot is None:
-            continue
-
-        if sub.last_notified_date == local_date and sub.last_notified_slot == slot:
-            continue
-
-        if sub.last_read_date == local_date:
-            skipped_already_read += 1
-            continue
-
-        if local_date not in reading_cache:
-            reading_cache[local_date] = await session.scalar(
-                select(DailyReadingRow).where(DailyReadingRow.reading_date == local_date)
-            )
-
-        reading = reading_cache[local_date]
-        if reading is None:
-            skipped_no_reading += 1
-            continue
-
-        payload = _build_ngsw_notification_payload(slot=slot, reading=reading)
-        try:
-            await sender.send(
-                endpoint=sub.endpoint,
-                p256dh=sub.p256dh,
-                auth=sub.auth,
-                payload=payload,
-            )
-        except PushDeliveryError as exc:
-            if exc.status_code in (404, 410):
-                sub.is_active = False
-                sub.updated_at = current_utc
-                deactivated_count += 1
+        if slot is not None and not (
+            sub.last_notified_date == local_date and sub.last_notified_slot == slot
+        ):
+            if sub.last_read_date == local_date:
+                skipped_already_read += 1
             else:
-                failed_count += 1
-            continue
+                if local_date not in reading_cache:
+                    reading_cache[local_date] = await session.scalar(
+                        select(DailyReadingRow).where(DailyReadingRow.reading_date == local_date)
+                    )
+                reading = reading_cache[local_date]
+                if reading is None:
+                    skipped_no_reading += 1
+                else:
+                    payload = _build_ngsw_notification_payload(slot=slot, reading=reading)
+                    try:
+                        await sender.send(
+                            endpoint=sub.endpoint,
+                            p256dh=sub.p256dh,
+                            auth=sub.auth,
+                            payload=payload,
+                        )
+                    except PushDeliveryError as exc:
+                        if exc.status_code in (404, 410):
+                            sub.is_active = False
+                            sub.updated_at = current_utc
+                            deactivated_count += 1
+                            continue
+                        failed_count += 1
+                    else:
+                        sub.last_notified_date = local_date
+                        sub.last_notified_slot = slot
+                        sub.updated_at = current_utc
+                        sent_count += 1
 
-        sub.last_notified_date = local_date
-        sub.last_notified_slot = slot
-        sub.updated_at = current_utc
-        sent_count += 1
+        # 2) Daily Angelus prayer reminder (every day, including Wednesdays)
+        if (
+            sub.is_active
+            and sub.angelus_hour is not None
+            and sub.angelus_hour == local_now.hour
+            and sub.last_angelus_notified_date != local_date
+        ):
+            if sub.last_angelus_date == local_date:
+                skipped_already_read += 1
+            else:
+                angelus_payload = _build_angelus_notification_payload(local_date)
+                try:
+                    await sender.send(
+                        endpoint=sub.endpoint,
+                        p256dh=sub.p256dh,
+                        auth=sub.auth,
+                        payload=angelus_payload,
+                    )
+                except PushDeliveryError as exc:
+                    if exc.status_code in (404, 410):
+                        sub.is_active = False
+                        sub.updated_at = current_utc
+                        deactivated_count += 1
+                    else:
+                        failed_count += 1
+                else:
+                    sub.last_angelus_notified_date = local_date
+                    sub.updated_at = current_utc
+                    sent_count += 1
+                    angelus_sent_count += 1
 
     await session.commit()
     return PushDispatchSummary(
         checked_subscriptions=len(subs),
         sent_count=sent_count,
+        angelus_sent_count=angelus_sent_count,
         skipped_already_read=skipped_already_read,
         skipped_no_reading=skipped_no_reading,
         deactivated_count=deactivated_count,

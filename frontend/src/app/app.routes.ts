@@ -8,6 +8,12 @@ export const routes: Routes = [
     title: 'Dzisiaj · Biuletyn Miriam',
   },
   {
+    path: 'aniol-panski',
+    loadComponent: () =>
+      import('./features/angelus/angelus-page').then((m) => m.AngelusPageComponent),
+    title: 'Anioł Pański · Biuletyn Miriam',
+  },
+  {
     path: 'spotkania',
     loadComponent: () =>
       import('./features/events/events-page').then((m) => m.EventsPageComponent),

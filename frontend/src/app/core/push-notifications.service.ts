@@ -16,7 +16,11 @@ export class PushNotificationsService {
   readonly statusMessage = signal<string | null>(null);
   readonly errorMessage = signal<string | null>(null);
 
-  async enableOrUpdate(morningHour: number | null, eveningHour: number | null): Promise<void> {
+  async enableOrUpdate(
+    morningHour: number | null,
+    eveningHour: number | null,
+    angelusHour: number | null,
+  ): Promise<void> {
     this.errorMessage.set(null);
     this.statusMessage.set(null);
 
@@ -53,11 +57,12 @@ export class PushNotificationsService {
           keys: { p256dh, auth },
           morning_hour: morningHour,
           evening_hour: eveningHour,
+          angelus_hour: angelusHour,
           timezone,
         }),
       );
 
-      this.progress.setPushState(true, morningHour, eveningHour);
+      this.progress.setPushState(true, morningHour, eveningHour, angelusHour);
       this.statusMessage.set('Przypomnienia zostały zapisane.');
     } catch (err) {
       const message =
@@ -88,6 +93,7 @@ export class PushNotificationsService {
         false,
         this.progress.morningHour(),
         this.progress.eveningHour(),
+        this.progress.angelusHour(),
       );
       this.statusMessage.set('Przypomnienia zostały wyłączone.');
     } finally {

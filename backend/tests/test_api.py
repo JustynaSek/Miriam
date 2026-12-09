@@ -190,11 +190,13 @@ async def test_push_subscription_lifecycle_and_dispatch(api_client: httpx.AsyncC
             "keys": {"p256dh": "pub", "auth": "sec"},
             "morning_hour": 8,
             "evening_hour": 20,
+            "angelus_hour": 12,
             "timezone": "Europe/Warsaw",
         },
     )
     assert put_resp.status_code == 200
     assert put_resp.json()["device_id"] == device_id
+    assert put_resp.json()["angelus_hour"] == 12
 
     read_resp = await api_client.post(
         f"/api/push/subscriptions/{device_id}/read-status",
@@ -202,6 +204,13 @@ async def test_push_subscription_lifecycle_and_dispatch(api_client: httpx.AsyncC
     )
     assert read_resp.status_code == 200
     assert read_resp.json()["last_read_date"] == "2026-12-10"
+
+    angelus_resp = await api_client.post(
+        f"/api/push/subscriptions/{device_id}/read-status",
+        json={"read_date": "2026-12-09", "is_read": True, "kind": "angelus"},
+    )
+    assert angelus_resp.status_code == 200
+    assert angelus_resp.json()["last_angelus_date"] == "2026-12-09"
 
     dispatch_resp = await api_client.post(
         "/api/internal/dispatch-push",

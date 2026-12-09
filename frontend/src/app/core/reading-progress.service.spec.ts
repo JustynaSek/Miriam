@@ -35,20 +35,44 @@ describe('ReadingProgressService', () => {
   });
 
   it('syncs read status to backend when push reminders are enabled', () => {
-    service.setPushState(true, 8, 20);
+    service.setPushState(true, 8, 20, 12);
     service.setRead('2026-12-10', true);
 
     const req = httpMock.expectOne(
       `/api/push/subscriptions/${encodeURIComponent(service.deviceId)}/read-status`,
     );
     expect(req.request.method).toBe('POST');
-    expect(req.request.body).toEqual({ read_date: '2026-12-10', is_read: true });
+    expect(req.request.body).toEqual({ read_date: '2026-12-10', is_read: true, kind: 'reading' });
     req.flush({
       device_id: service.deviceId,
       morning_hour: 8,
       evening_hour: 20,
+      angelus_hour: 12,
       timezone: 'Europe/Warsaw',
       last_read_date: '2026-12-10',
+      last_angelus_date: null,
+      is_active: true,
+    });
+  });
+
+  it('tracks Angelus completion and syncs kind=angelus when push is enabled', () => {
+    service.setPushState(true, 14, null, 12);
+    service.toggleAngelus('2026-12-09');
+    expect(service.isAngelusDone('2026-12-09')).toBeTrue();
+    expect(service.totalAngelusCount()).toBe(1);
+
+    const req = httpMock.expectOne(
+      `/api/push/subscriptions/${encodeURIComponent(service.deviceId)}/read-status`,
+    );
+    expect(req.request.body).toEqual({ read_date: '2026-12-09', is_read: true, kind: 'angelus' });
+    req.flush({
+      device_id: service.deviceId,
+      morning_hour: 14,
+      evening_hour: null,
+      angelus_hour: 12,
+      timezone: 'Europe/Warsaw',
+      last_read_date: null,
+      last_angelus_date: '2026-12-09',
       is_active: true,
     });
   });

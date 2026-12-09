@@ -8,6 +8,7 @@ export type DayOfWeek =
 
 export type BulletinKind = 'formation' | 'announcements_only';
 export type TodayStatus = 'reading' | 'wednesday_meeting' | 'announcements_only' | 'no_data';
+export type ReadStatusKind = 'reading' | 'angelus';
 export type FontSizeScale = 'sm' | 'md' | 'lg' | 'xl';
 export type ThemeMode = 'light' | 'dark';
 
@@ -80,6 +81,7 @@ export interface PushSubscriptionPayload {
   };
   morning_hour: number | null;
   evening_hour: number | null;
+  angelus_hour: number | null;
   timezone: string;
 }
 
@@ -87,8 +89,10 @@ export interface PushSubscriptionInfo {
   device_id: string;
   morning_hour: number | null;
   evening_hour: number | null;
+  angelus_hour: number | null;
   timezone: string;
   last_read_date: string | null;
+  last_angelus_date: string | null;
   is_active: boolean;
 }
 
@@ -119,4 +123,12 @@ export function formatPolishShortDate(isoDate: string): string {
     return isoDate;
   }
   return PL_SHORT_DATE_FORMATTER.format(new Date(year, month - 1, day));
+}
+
+export function todayLocalIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
