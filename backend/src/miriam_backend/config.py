@@ -2,7 +2,6 @@
 
 from functools import lru_cache
 
-from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,7 +12,6 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
-        populate_by_name=True,
     )
 
     gemini_api_key: str | None = None
@@ -21,16 +19,18 @@ class Settings(BaseSettings):
     miriam_base_url: str = "https://miriam.rzeszow.pl"
     http_timeout_seconds: float = 20.0
 
-    database_url: str = Field(
-        default="sqlite+aiosqlite:///./miriam.db",
-        validation_alias="MIRIAM_DATABASE_URL",
-    )
+    miriam_database_url: str = "sqlite+aiosqlite:///./miriam.db"
     cors_origins: str = "http://localhost:4200"
     sync_api_key: str | None = None
 
     vapid_public_key: str | None = None
     vapid_private_key: str | None = None
     vapid_subject: str = "mailto:admin@example.com"
+
+    @property
+    def database_url(self) -> str:
+        """Return DB URL from `MIRIAM_DATABASE_URL`, ignoring unrelated global `DATABASE_URL`."""
+        return self.miriam_database_url
 
     def parsed_cors_origins(self) -> list[str]:
         """Return cleaned list of CORS origins from comma-separated env var."""

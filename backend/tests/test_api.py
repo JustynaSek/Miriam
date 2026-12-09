@@ -85,7 +85,7 @@ def _mock_formation_args() -> dict[str, object]:
 @pytest.fixture
 async def api_client() -> AsyncIterator[httpx.AsyncClient]:
     settings = Settings(
-        database_url="sqlite+aiosqlite:///:memory:",
+        miriam_database_url="sqlite+aiosqlite:///:memory:",
         sync_api_key="super-secret-cron-key",
         vapid_public_key="test-vapid-public-key",
         vapid_private_key="test-vapid-private-key",
