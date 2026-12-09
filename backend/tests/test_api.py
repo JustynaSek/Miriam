@@ -1,0 +1,220 @@
+"""End-to-end FastAPI tests using ASGITransport, in-memory SQLite, and DI overrides."""
+
+from collections.abc import AsyncIterator
+from typing import Any
+
+import httpx
+import pytest
+from httpx import ASGITransport
+from pydantic_ai.models.test import TestModel
+
+from miriam_backend.api.app import create_app
+from miriam_backend.api.deps import get_fetcher, get_parser_model, get_push_sender
+from miriam_backend.config import Settings
+from miriam_backend.db.base import Base
+from miriam_backend.fetcher import MiriamFetcher
+from miriam_backend.models import DAY_ORDER
+
+YEAR_HTML = """
+<ul class="wp-block-list">
+  <li>
+    <a href="https://miriam.rzeszow.pl/wp-content/uploads/2026/12/765.pdf">Biuletyn nr 765</a>
+    – „Teksty do formacji od 10.12.2026”
+  </li>
+</ul>
+"""
+
+CALENDAR_HTML = """
+<div class="Calendar">
+  <div class="Calendar__day">
+    <div class="Calendar__theClosest">Najbliższe spotkanie:</div>
+    <div class="Calendar__dayDate">9 grudnia 2026</div>
+    <div class="Calendar__dayDescription">Wieczór Charyzmatyczny - DD Tabor</div>
+  </div>
+</div>
+"""
+
+
+class RecordingPushSender:
+    """Stub push sender for FastAPI internal dispatch tests."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    async def send(
+        self,
+        *,
+        endpoint: str,
+        p256dh: str,
+        auth: str,
+        payload: dict[str, Any],
+    ) -> None:
+        self.calls.append({"endpoint": endpoint, "payload": payload})
+
+
+def _mock_formation_args() -> dict[str, object]:
+    return {
+        "issue_number": 765,
+        "issue_date": "2026-12-09",
+        "kind": "formation",
+        "intro_title": "Kochani!",
+        "pastor_intro": "Słowo Pasterza.",
+        "readings": [
+            {
+                "day_of_week": day,
+                "title": f"Tytuł {day}",
+                "motto_quote": None,
+                "scripture_reference": "J 14,23",
+                "scripture_text": "Jeśli Mnie kto miłuje...",
+                "body_markdown": f"Rozważanie na {day}.",
+                "reflection_questions": [],
+            }
+            for day in DAY_ORDER
+        ],
+        "announcements": [
+            {
+                "order": 1,
+                "title": "Spotkanie",
+                "body_markdown": "Środa 18:00.",
+                "links": [],
+            }
+        ],
+    }
+
+
+@pytest.fixture
+async def api_client() -> AsyncIterator[httpx.AsyncClient]:
+    settings = Settings(
+        database_url="sqlite+aiosqlite:///:memory:",
+        sync_api_key="super-secret-cron-key",
+        vapid_public_key="test-vapid-public-key",
+        vapid_private_key="test-vapid-private-key",
+        cors_origins="http://localhost:4200",
+    )
+    app = create_app(settings)
+
+    def wp_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/wp-json/wp/v2/pages":
+            return httpx.Response(200, json=[{"id": 2500, "content": {"rendered": YEAR_HTML}}])
+        if request.url.path == "/kalendarz/":
+            return httpx.Response(200, text=CALENDAR_HTML)
+        if request.url.path.endswith("/765.pdf"):
+            return httpx.Response(200, content=b"%PDF-1.7\n%mock")
+        return httpx.Response(404)
+
+    mock_http_client = httpx.AsyncClient(transport=httpx.MockTransport(wp_handler))
+    fake_sender = RecordingPushSender()
+
+    app.dependency_overrides[get_fetcher] = lambda: MiriamFetcher(
+        base_url="https://miriam.rzeszow.pl",
+        client=mock_http_client,
+    )
+    app.dependency_overrides[get_parser_model] = lambda: TestModel(
+        custom_output_args=_mock_formation_args()
+    )
+    app.dependency_overrides[get_push_sender] = lambda: fake_sender
+
+    async with app.router.lifespan_context(app):
+        async with app.state.engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+        transport = ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            yield client
+
+    await mock_http_client.aclose()
+
+
+async def test_health_and_empty_state_responses(api_client: httpx.AsyncClient) -> None:
+    health = await api_client.get("/api/health")
+    assert health.status_code == 200
+    assert health.json() == {"status": "ok"}
+
+    current = await api_client.get("/api/bulletins/current")
+    assert current.status_code == 404
+
+    today = await api_client.get("/api/today", params={"date": "2026-12-10"})
+    assert today.status_code == 200
+    assert today.json()["status"] == "no_data"
+
+
+async def test_internal_sync_requires_valid_key_and_populates_content_endpoints(
+    api_client: httpx.AsyncClient,
+) -> None:
+    unauthorized = await api_client.post("/api/internal/sync")
+    assert unauthorized.status_code == 401
+
+    wrong_key = await api_client.post(
+        "/api/internal/sync",
+        headers={"X-Sync-Key": "wrong-key"},
+    )
+    assert wrong_key.status_code == 401
+
+    synced = await api_client.post(
+        "/api/internal/sync",
+        params={"year": 2026},
+        headers={"X-Sync-Key": "super-secret-cron-key"},
+    )
+    assert synced.status_code == 200
+    assert synced.json()["latest_issue_number"] == 765
+    assert synced.json()["bulletin_parsed"] is True
+    assert synced.json()["calendar_events_count"] == 1
+
+    today = await api_client.get("/api/today", params={"date": "2026-12-10"})
+    assert today.status_code == 200
+    body = today.json()
+    assert body["status"] == "reading"
+    assert body["reading"]["day_of_week"] == "czwartek"
+    assert body["reading"]["title"] == "Tytuł czwartek"
+
+    current = await api_client.get("/api/bulletins/current")
+    assert current.status_code == 200
+    assert current.json()["issue_number"] == 765
+
+    calendar = await api_client.get("/api/calendar", params={"from_date": "2026-12-09"})
+    assert calendar.status_code == 200
+    assert len(calendar.json()) == 1
+    assert calendar.json()[0]["title"] == "Wieczór Charyzmatyczny"
+
+
+async def test_push_subscription_lifecycle_and_dispatch(api_client: httpx.AsyncClient) -> None:
+    vapid = await api_client.get("/api/push/vapid-public-key")
+    assert vapid.status_code == 200
+    assert vapid.json() == {"public_key": "test-vapid-public-key"}
+
+    device_id = "11111111-2222-3333-4444-555555555555"
+    put_resp = await api_client.put(
+        f"/api/push/subscriptions/{device_id}",
+        json={
+            "endpoint": "https://push.example/device-1",
+            "keys": {"p256dh": "pub", "auth": "sec"},
+            "morning_hour": 8,
+            "evening_hour": 20,
+            "timezone": "Europe/Warsaw",
+        },
+    )
+    assert put_resp.status_code == 200
+    assert put_resp.json()["device_id"] == device_id
+
+    read_resp = await api_client.post(
+        f"/api/push/subscriptions/{device_id}/read-status",
+        json={"read_date": "2026-12-10", "is_read": True},
+    )
+    assert read_resp.status_code == 200
+    assert read_resp.json()["last_read_date"] == "2026-12-10"
+
+    dispatch_resp = await api_client.post(
+        "/api/internal/dispatch-push",
+        headers={"X-Sync-Key": "super-secret-cron-key"},
+    )
+    assert dispatch_resp.status_code == 200
+    assert dispatch_resp.json()["checked_subscriptions"] == 1
+
+    delete_resp = await api_client.delete(f"/api/push/subscriptions/{device_id}")
+    assert delete_resp.status_code == 204
+
+    missing_read = await api_client.post(
+        f"/api/push/subscriptions/{device_id}/read-status",
+        json={"read_date": "2026-12-10", "is_read": True},
+    )
+    assert missing_read.status_code == 404

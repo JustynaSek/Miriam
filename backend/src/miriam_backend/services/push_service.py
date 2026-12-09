@@ -1,0 +1,356 @@
+"""Anonymous Web Push subscription management and smart reminder dispatch."""
+
+import asyncio
+import json
+from datetime import UTC, date, datetime
+from typing import Any, Literal, Protocol
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pywebpush import WebPushException, webpush
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from miriam_backend.db.models import DailyReadingRow, PushSubscriptionRow
+
+ReminderSlot = Literal["morning", "evening"]
+
+
+class PushDeliveryError(RuntimeError):
+    """Raised when delivering a Web Push message fails."""
+
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class PushSender(Protocol):
+    """Injectable transport abstraction for Web Push delivery (DI-friendly for tests)."""
+
+    async def send(
+        self,
+        *,
+        endpoint: str,
+        p256dh: str,
+        auth: str,
+        payload: dict[str, Any],
+    ) -> None:
+        """Deliver a JSON payload to a Web Push subscription endpoint."""
+
+
+class PyWebPushSender:
+    """Async wrapper around synchronous `pywebpush.webpush` using a worker thread."""
+
+    def __init__(self, *, vapid_private_key: str, vapid_subject: str) -> None:
+        self._vapid_private_key = vapid_private_key
+        self._vapid_subject = vapid_subject
+
+    async def send(
+        self,
+        *,
+        endpoint: str,
+        p256dh: str,
+        auth: str,
+        payload: dict[str, Any],
+    ) -> None:
+        subscription_info = {
+            "endpoint": endpoint,
+            "keys": {"p256dh": p256dh, "auth": auth},
+        }
+        vapid_claims = {"sub": self._vapid_subject}
+        serialized = json.dumps(payload, ensure_ascii=False)
+
+        def _send_sync() -> None:
+            try:
+                webpush(
+                    subscription_info=subscription_info,
+                    data=serialized,
+                    vapid_private_key=self._vapid_private_key,
+                    vapid_claims=vapid_claims,
+                    timeout=10,
+                )
+            except WebPushException as exc:
+                status_code = exc.response.status_code if exc.response is not None else None
+                raise PushDeliveryError(str(exc), status_code=status_code) from exc
+
+        await asyncio.to_thread(_send_sync)
+
+
+class PushSubscriptionKeys(BaseModel):
+    """Browser PushSubscription encryption keys."""
+
+    model_config = ConfigDict(frozen=True)
+
+    p256dh: str = Field(min_length=1)
+    auth: str = Field(min_length=1)
+
+
+class PushSubscriptionUpsert(BaseModel):
+    """Request payload for creating or updating an anonymous device push subscription."""
+
+    model_config = ConfigDict(frozen=True)
+
+    endpoint: str = Field(min_length=1)
+    keys: PushSubscriptionKeys
+    morning_hour: int | None = Field(default=8, ge=0, le=23)
+    evening_hour: int | None = Field(default=20, ge=0, le=23)
+    timezone: str = Field(default="Europe/Warsaw", min_length=1, max_length=64)
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError as exc:
+            raise ValueError(f"Unknown IANA timezone: {value!r}") from exc
+        return value
+
+
+class PushSubscriptionInfo(BaseModel):
+    """Public response summarizing a device's reminder preferences."""
+
+    model_config = ConfigDict(frozen=True)
+
+    device_id: str
+    morning_hour: int | None
+    evening_hour: int | None
+    timezone: str
+    last_read_date: date | None
+    is_active: bool
+
+
+class ReadStatusUpdate(BaseModel):
+    """Anonymous signal indicating whether today's reading was marked as read on a device."""
+
+    model_config = ConfigDict(frozen=True)
+
+    read_date: date
+    is_read: bool = True
+
+
+class PushDispatchSummary(BaseModel):
+    """Metrics returned by a reminder dispatch pass."""
+
+    model_config = ConfigDict(frozen=True)
+
+    checked_subscriptions: int
+    sent_count: int
+    skipped_already_read: int
+    skipped_no_reading: int
+    deactivated_count: int
+    failed_count: int
+
+
+def _row_to_info(row: PushSubscriptionRow) -> PushSubscriptionInfo:
+    return PushSubscriptionInfo(
+        device_id=row.device_id,
+        morning_hour=row.morning_hour,
+        evening_hour=row.evening_hour,
+        timezone=row.timezone,
+        last_read_date=row.last_read_date,
+        is_active=row.is_active,
+    )
+
+
+async def upsert_subscription(
+    session: AsyncSession,
+    *,
+    device_id: str,
+    payload: PushSubscriptionUpsert,
+) -> PushSubscriptionInfo:
+    """Create or update a browser's anonymous Web Push subscription."""
+    existing_by_endpoint = await session.scalar(
+        select(PushSubscriptionRow).where(
+            PushSubscriptionRow.endpoint == payload.endpoint,
+            PushSubscriptionRow.device_id != device_id,
+        )
+    )
+    if existing_by_endpoint is not None:
+        await session.delete(existing_by_endpoint)
+        await session.flush()
+
+    row = await session.get(PushSubscriptionRow, device_id)
+    now = datetime.now(UTC)
+    if row is None:
+        row = PushSubscriptionRow(
+            device_id=device_id,
+            endpoint=payload.endpoint,
+            p256dh=payload.keys.p256dh,
+            auth=payload.keys.auth,
+            morning_hour=payload.morning_hour,
+            evening_hour=payload.evening_hour,
+            timezone=payload.timezone,
+            is_active=True,
+            created_at=now,
+            updated_at=now,
+        )
+        session.add(row)
+    else:
+        row.endpoint = payload.endpoint
+        row.p256dh = payload.keys.p256dh
+        row.auth = payload.keys.auth
+        row.morning_hour = payload.morning_hour
+        row.evening_hour = payload.evening_hour
+        row.timezone = payload.timezone
+        row.is_active = True
+        row.updated_at = now
+
+    await session.commit()
+    return _row_to_info(row)
+
+
+async def delete_subscription(session: AsyncSession, *, device_id: str) -> bool:
+    """Delete a device's push subscription. Returns True if a row was removed."""
+    row = await session.get(PushSubscriptionRow, device_id)
+    if row is None:
+        return False
+    await session.delete(row)
+    await session.commit()
+    return True
+
+
+async def update_read_status(
+    session: AsyncSession,
+    *,
+    device_id: str,
+    update: ReadStatusUpdate,
+) -> PushSubscriptionInfo | None:
+    """Update `last_read_date` for a device so evening reminders know when to stay quiet."""
+    row = await session.get(PushSubscriptionRow, device_id)
+    if row is None:
+        return None
+
+    if update.is_read:
+        if row.last_read_date is None or update.read_date >= row.last_read_date:
+            row.last_read_date = update.read_date
+    elif row.last_read_date == update.read_date:
+        row.last_read_date = None
+
+    row.updated_at = datetime.now(UTC)
+    await session.commit()
+    return _row_to_info(row)
+
+
+def _build_ngsw_notification_payload(
+    *,
+    slot: ReminderSlot,
+    reading: DailyReadingRow,
+) -> dict[str, Any]:
+    """Build a Web Push payload formatted for Angular's `ngsw-worker.js`."""
+    if slot == "morning":
+        title = "Biuletyn Miriam — czytanie na dziś"
+        body = f"{reading.title} (10–15 min formacji)"
+    else:
+        title = "Przypomnienie — dzisiejsze czytanie"
+        body = f"Czeka jeszcze dzisiejszy wpis: „{reading.title}”."
+
+    return {
+        "notification": {
+            "title": title,
+            "body": body,
+            "tag": f"miriam-reading-{reading.reading_date.isoformat()}",
+            "data": {
+                "date": reading.reading_date.isoformat(),
+                "onActionClick": {
+                    "default": {
+                        "operation": "navigateLastFocusedOrOpen",
+                        "url": "/",
+                    }
+                },
+            },
+        }
+    }
+
+
+def _match_reminder_slot(sub: PushSubscriptionRow, local_hour: int) -> ReminderSlot | None:
+    if sub.morning_hour is not None and sub.morning_hour == local_hour:
+        return "morning"
+    if sub.evening_hour is not None and sub.evening_hour == local_hour:
+        return "evening"
+    return None
+
+
+async def dispatch_due_reminders(
+    session: AsyncSession,
+    sender: PushSender,
+    *,
+    now_utc: datetime | None = None,
+) -> PushDispatchSummary:
+    """Send Web Push reminders to active devices whose scheduled hour matches `now_utc`."""
+    current_utc = now_utc or datetime.now(UTC)
+    if current_utc.tzinfo is None:
+        current_utc = current_utc.replace(tzinfo=UTC)
+
+    subs = (
+        await session.scalars(
+            select(PushSubscriptionRow).where(PushSubscriptionRow.is_active.is_(True))
+        )
+    ).all()
+
+    reading_cache: dict[date, DailyReadingRow | None] = {}
+    sent_count = 0
+    skipped_already_read = 0
+    skipped_no_reading = 0
+    deactivated_count = 0
+    failed_count = 0
+
+    for sub in subs:
+        try:
+            tz = ZoneInfo(sub.timezone)
+        except ZoneInfoNotFoundError:
+            tz = ZoneInfo("Europe/Warsaw")
+
+        local_now = current_utc.astimezone(tz)
+        local_date = local_now.date()
+        slot = _match_reminder_slot(sub, local_now.hour)
+        if slot is None:
+            continue
+
+        if sub.last_notified_date == local_date and sub.last_notified_slot == slot:
+            continue
+
+        if sub.last_read_date == local_date:
+            skipped_already_read += 1
+            continue
+
+        if local_date not in reading_cache:
+            reading_cache[local_date] = await session.scalar(
+                select(DailyReadingRow).where(DailyReadingRow.reading_date == local_date)
+            )
+
+        reading = reading_cache[local_date]
+        if reading is None:
+            skipped_no_reading += 1
+            continue
+
+        payload = _build_ngsw_notification_payload(slot=slot, reading=reading)
+        try:
+            await sender.send(
+                endpoint=sub.endpoint,
+                p256dh=sub.p256dh,
+                auth=sub.auth,
+                payload=payload,
+            )
+        except PushDeliveryError as exc:
+            if exc.status_code in (404, 410):
+                sub.is_active = False
+                sub.updated_at = current_utc
+                deactivated_count += 1
+            else:
+                failed_count += 1
+            continue
+
+        sub.last_notified_date = local_date
+        sub.last_notified_slot = slot
+        sub.updated_at = current_utc
+        sent_count += 1
+
+    await session.commit()
+    return PushDispatchSummary(
+        checked_subscriptions=len(subs),
+        sent_count=sent_count,
+        skipped_already_read=skipped_already_read,
+        skipped_no_reading=skipped_no_reading,
+        deactivated_count=deactivated_count,
+        failed_count=failed_count,
+    )

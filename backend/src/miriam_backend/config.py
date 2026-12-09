@@ -19,6 +19,18 @@ class Settings(BaseSettings):
     miriam_base_url: str = "https://miriam.rzeszow.pl"
     http_timeout_seconds: float = 20.0
 
+    database_url: str = "sqlite+aiosqlite:///./miriam.db"
+    cors_origins: str = "http://localhost:4200"
+    sync_api_key: str | None = None
+
+    vapid_public_key: str | None = None
+    vapid_private_key: str | None = None
+    vapid_subject: str = "mailto:admin@example.com"
+
+    def parsed_cors_origins(self) -> list[str]:
+        """Return cleaned list of CORS origins from comma-separated env var."""
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
 
 @lru_cache
 def get_settings() -> Settings:
