@@ -35,7 +35,10 @@
         "/api/today?**",
         "/api/bulletins/current",
         "/api/calendar",
-        "/api/calendar?**"
+        "/api/calendar?**",
+        "/api/news",
+        "/api/news?**",
+        "/api/contact"
       ],
       "cacheConfig": {
         "maxSize": 30,

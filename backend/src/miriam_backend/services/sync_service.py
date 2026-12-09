@@ -1,4 +1,4 @@
-"""Idempotent synchronization of bulletins and calendar events into the database."""
+"""Idempotent synchronization of bulletins, calendar events, news posts, and contacts."""
 
 from datetime import UTC, date, datetime
 
@@ -12,10 +12,12 @@ from miriam_backend.db.models import (
     AnnouncementRow,
     BulletinRow,
     CalendarEventRow,
+    CommunityInfoRow,
     DailyReadingRow,
+    NewsPostRow,
 )
 from miriam_backend.fetcher import MiriamFetcher
-from miriam_backend.models import Bulletin
+from miriam_backend.models import Bulletin, CommunityInfo
 from miriam_backend.pdf_parser import parse_bulletin_pdf
 
 
@@ -28,8 +30,38 @@ class SyncSummary(BaseModel):
     latest_issue_number: int | None
     bulletin_parsed: bool
     calendar_events_count: int
+    news_posts_count: int = 0
     input_tokens: int | None = None
     output_tokens: int | None = None
+
+
+async def save_community_info(
+    session: AsyncSession,
+    info: CommunityInfo,
+) -> CommunityInfoRow | None:
+    """Persist singleton `CommunityInfo` row if the payload contains meaningful contact data."""
+    if not info.has_meaningful_data():
+        return None
+
+    now = datetime.now(UTC)
+    row = await session.get(CommunityInfoRow, 1)
+    payload = info.model_dump(mode="json")
+
+    if row is None:
+        row = CommunityInfoRow(
+            id=1,
+            source_issue_number=info.source_issue_number,
+            payload=payload,
+            updated_at=now,
+        )
+        session.add(row)
+    else:
+        row.source_issue_number = info.source_issue_number
+        row.payload = payload
+        row.updated_at = now
+
+    await session.flush()
+    return row
 
 
 async def save_bulletin(
@@ -38,10 +70,12 @@ async def save_bulletin(
     *,
     replace_existing: bool = False,
 ) -> BulletinRow:
-    """Persist a validated `Bulletin` along with its daily readings and announcements."""
+    """Persist a validated `Bulletin` along with readings, announcements, and contacts."""
     existing = await session.get(BulletinRow, bulletin.issue_number)
     if existing is not None:
         if not replace_existing:
+            if bulletin.community_info is not None:
+                await save_community_info(session, bulletin.community_info)
             return existing
         await session.delete(existing)
         await session.flush()
@@ -85,6 +119,10 @@ async def save_bulletin(
     )
     session.add(row)
     await session.flush()
+
+    if bulletin.community_info is not None:
+        await save_community_info(session, bulletin.community_info)
+
     return row
 
 
@@ -151,6 +189,34 @@ async def sync_calendar(session: AsyncSession, fetcher: MiriamFetcher) -> int:
     return len(events)
 
 
+async def sync_news_posts(
+    session: AsyncSession,
+    fetcher: MiriamFetcher,
+    *,
+    per_page: int = 10,
+) -> int:
+    """Replace stored community news posts with the latest WordPress posts."""
+    posts = await fetcher.fetch_news_posts(per_page=per_page)
+    now = datetime.now(UTC)
+
+    await session.execute(delete(NewsPostRow))
+    session.add_all(
+        [
+            NewsPostRow(
+                wp_id=post.wp_id,
+                published_at=post.published_at,
+                title=post.title,
+                excerpt=post.excerpt,
+                url=post.url,
+                synced_at=now,
+            )
+            for post in posts
+        ]
+    )
+    await session.commit()
+    return len(posts)
+
+
 async def run_full_sync(
     session: AsyncSession,
     fetcher: MiriamFetcher,
@@ -160,7 +226,7 @@ async def run_full_sync(
     settings: Settings | None = None,
     force_bulletin: bool = False,
 ) -> SyncSummary:
-    """Synchronize both the latest bulletin PDF and the community calendar."""
+    """Synchronize latest bulletin PDF, community calendar, and website news posts."""
     target_year = year if year is not None else date.today().year
     issue_number, parsed, input_tokens, output_tokens = await sync_latest_bulletin(
         session,
@@ -171,12 +237,14 @@ async def run_full_sync(
         force=force_bulletin,
     )
     events_count = await sync_calendar(session, fetcher)
+    news_count = await sync_news_posts(session, fetcher)
 
     return SyncSummary(
         year_checked=target_year,
         latest_issue_number=issue_number,
         bulletin_parsed=parsed,
         calendar_events_count=events_count,
+        news_posts_count=news_count,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
     )

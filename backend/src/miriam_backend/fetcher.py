@@ -1,13 +1,16 @@
 """Async HTTP fetcher and HTML parsers for miriam.rzeszow.pl."""
 
+import html as html_lib
 import re
-from datetime import date
+from datetime import UTC, date, datetime
+from typing import Any
 from urllib.parse import urljoin, urlparse
+from zoneinfo import ZoneInfo
 
 import httpx
 from bs4 import BeautifulSoup
 
-from miriam_backend.models import BulletinLink, CalendarEvent
+from miriam_backend.models import BulletinLink, CalendarEvent, NewsPost
 
 POLISH_MONTHS: dict[str, int] = {
     # Genitive (used in /kalendarz/, e.g. "9 grudnia 2026")
@@ -42,7 +45,9 @@ _DATE_PATTERN = re.compile(r"^\s*(\d{1,2})\s+([a-ząćęłńóśźż]+)\s+(\d{4}
 _ISSUE_IN_TEXT_PATTERN = re.compile(r"nr\s*(\d+)", re.IGNORECASE)
 _ISSUE_IN_FILENAME_PATTERN = re.compile(r"(\d+)\.pdf$", re.IGNORECASE)
 _WHITESPACE_PATTERN = re.compile(r"\s+")
+_SPACE_BEFORE_PUNCT_PATTERN = re.compile(r"\s+([.,;:!?])")
 _EVENT_SPLIT_PATTERN = re.compile(r"\s+[-–—]\s+")
+_WARSAW_TZ = ZoneInfo("Europe/Warsaw")
 
 
 class MiriamFetchError(RuntimeError):
@@ -158,6 +163,57 @@ def parse_calendar_html(html: str) -> list[CalendarEvent]:
     return events
 
 
+def _strip_html(raw_html: str) -> str:
+    if not raw_html:
+        return ""
+    text = BeautifulSoup(raw_html, "html.parser").get_text(" ", strip=True)
+    text = html_lib.unescape(text)
+    text = _normalize_ws(text).replace("[…]", "…").replace("[...]", "…")
+    return _SPACE_BEFORE_PUNCT_PATTERN.sub(r"\1", text)
+
+
+def _parse_wp_datetime(item: dict[str, Any]) -> datetime:
+    raw_gmt = item.get("date_gmt")
+    if isinstance(raw_gmt, str) and raw_gmt.strip():
+        dt = datetime.fromisoformat(raw_gmt.strip().replace("Z", "+00:00"))
+        return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+    raw_local = str(item.get("date", "")).strip()
+    dt = datetime.fromisoformat(raw_local.replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=_WARSAW_TZ)
+    return dt.astimezone(UTC)
+
+
+def parse_wp_posts_json(posts: list[dict[str, Any]]) -> list[NewsPost]:
+    """Convert raw WordPress `/wp-json/wp/v2/posts` payload into clean `NewsPost` models."""
+    result: list[NewsPost] = []
+    for item in posts:
+        wp_id = item.get("id")
+        link = str(item.get("link", "")).strip()
+        raw_title = item.get("title", {})
+        title_html = raw_title.get("rendered", "") if isinstance(raw_title, dict) else ""
+        raw_excerpt = item.get("excerpt", {})
+        excerpt_html = raw_excerpt.get("rendered", "") if isinstance(raw_excerpt, dict) else ""
+
+        title = _strip_html(str(title_html))
+        excerpt = _strip_html(str(excerpt_html))
+        if not isinstance(wp_id, int) or not title or not link:
+            continue
+
+        result.append(
+            NewsPost(
+                wp_id=wp_id,
+                published_at=_parse_wp_datetime(item),
+                title=title,
+                excerpt=excerpt,
+                url=link,
+            )
+        )
+
+    return sorted(result, key=lambda post: post.published_at, reverse=True)
+
+
 class MiriamFetcher:
     """Async client for fetching bulletin metadata, PDFs, and calendar events."""
 
@@ -212,6 +268,21 @@ class MiriamFetcher:
         url = f"{self._base_url}/kalendarz/"
         response = await self._get(url)
         return parse_calendar_html(response.text)
+
+    async def fetch_news_posts(self, *, per_page: int = 10) -> list[NewsPost]:
+        """Fetch recent community news posts from WordPress REST API (`/aktualnosci/`)."""
+        url = f"{self._base_url}/wp-json/wp/v2/posts"
+        response = await self._get(
+            url,
+            params={
+                "per_page": str(per_page),
+                "_fields": "id,date,date_gmt,link,title,excerpt",
+            },
+        )
+        payload = response.json()
+        if not isinstance(payload, list):
+            raise MiriamFetchError("Unexpected non-list response from WordPress posts API.")
+        return parse_wp_posts_json(payload)
 
     async def download_pdf(self, pdf_url: str) -> bytes:
         """Download raw PDF bytes into memory and verify PDF header signature."""

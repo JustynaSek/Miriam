@@ -6,6 +6,8 @@ import { environment } from '../../environments/environment';
 import {
   Bulletin,
   CalendarEvent,
+  CommunityInfo,
+  NewsPost,
   PushSubscriptionInfo,
   PushSubscriptionPayload,
   ReadStatusKind,
@@ -35,6 +37,15 @@ export class ApiService {
       params = params.set('from_date', fromDate);
     }
     return this.http.get<CalendarEvent[]>(`${this.baseUrl}/api/calendar`, { params });
+  }
+
+  getNews(limit = 10): Observable<NewsPost[]> {
+    const params = new HttpParams().set('limit', String(limit));
+    return this.http.get<NewsPost[]>(`${this.baseUrl}/api/news`, { params });
+  }
+
+  getContact(): Observable<CommunityInfo> {
+    return this.http.get<CommunityInfo>(`${this.baseUrl}/api/contact`);
   }
 
   getVapidPublicKey(): Observable<{ public_key: string }> {

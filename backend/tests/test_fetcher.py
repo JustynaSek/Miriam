@@ -10,6 +10,7 @@ from miriam_backend.fetcher import (
     MiriamFetchError,
     parse_calendar_html,
     parse_polish_date,
+    parse_wp_posts_json,
     parse_year_page_html,
 )
 
@@ -150,3 +151,29 @@ async def test_fetcher_async_methods_with_mock_transport() -> None:
             await fetcher.download_pdf(
                 "https://miriam.rzeszow.pl/wp-content/uploads/2026/12/broken.pdf"
             )
+
+
+def test_parse_wp_posts_json_cleans_html_and_sorts_newest_first() -> None:
+    raw_posts = [
+        {
+            "id": 3400,
+            "date_gmt": "2026-11-20T10:00:00",
+            "link": "https://miriam.rzeszow.pl/2026/11/stary-post/",
+            "title": {"rendered": "Starszy wpis &#8211; relacja"},
+            "excerpt": {"rendered": "<p>Treść &amp; podsumowanie [&hellip;]</p>"},
+        },
+        {
+            "id": 3412,
+            "date_gmt": "2026-12-03T18:30:00",
+            "link": "https://miriam.rzeszow.pl/2026/12/nowy-post/",
+            "title": {"rendered": "Nasycić głód serca"},
+            "excerpt": {"rendered": "<p>Spotkanie wspólnoty <b>2 grudnia</b>.</p>"},
+        },
+    ]
+
+    posts = parse_wp_posts_json(raw_posts)
+    assert [p.wp_id for p in posts] == [3412, 3400]
+    assert posts[0].title == "Nasycić głód serca"
+    assert posts[0].excerpt == "Spotkanie wspólnoty 2 grudnia."
+    assert posts[1].title == "Starszy wpis – relacja"
+    assert posts[1].excerpt == "Treść & podsumowanie …"

@@ -1,10 +1,65 @@
+.tab-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+  padding: 0.25rem;
+  margin-bottom: 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+
+.tab-switch__btn {
+  border: none;
+  border-radius: 8px;
+  padding: 0.55rem 0.65rem;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.86rem;
+  font-weight: 600;
+  transition: background-color 0.15s ease, color 0.15s ease;
+
+  &--active {
+    background: var(--bg-surface);
+    color: var(--accent);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  }
+}
+
+.closest-mini {
+  margin-bottom: 1.25rem;
+  background: var(--bg-accent-soft);
+  border-color: var(--accent);
+}
+
+.closest-mini__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.closest-mini__title {
+  margin-top: 0.2rem;
+  font-weight: 700;
+  font-size: 1rem;
+}
+
+.inline-link {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
 .section {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
 
   & + .section {
-    margin-top: 1.75rem;
+    margin-top: 1.6rem;
   }
 }
 
@@ -17,14 +72,18 @@
 
 .section-title {
   margin: 0;
-  font-size: 1.2rem;
+  font-size: 1.18rem;
   font-weight: 700;
 }
 
-.meta-issue {
-  font-size: 0.85rem;
-  color: var(--text-muted);
+.meta-issue,
+.meta-link {
+  font-size: 0.84rem;
   font-weight: 600;
+}
+
+.meta-issue {
+  color: var(--text-muted);
 }
 
 .closest-card {
@@ -33,7 +92,8 @@
 }
 
 .events-list,
-.announcements-list {
+.announcements-list,
+.news-list {
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
@@ -41,27 +101,46 @@
 
 .event-date {
   margin-top: 0.35rem;
-  font-size: 0.84rem;
+  font-size: 0.82rem;
   font-weight: 700;
   color: var(--accent);
 }
 
-.event-item .event-date {
+.event-item .event-date,
+.news-card .event-date {
   margin-top: 0;
 }
 
 .event-title,
-.announcement-title {
+.announcement-title,
+.news-title {
   margin: 0.2rem 0 0;
-  font-size: 1.04rem;
+  font-size: 1.03rem;
   line-height: 1.35;
+
+  a {
+    color: var(--text-primary);
+    text-decoration: none;
+
+    &:hover {
+      color: var(--accent);
+    }
+  }
 }
 
-.event-details {
+.event-details,
+.news-excerpt {
   margin: 0.4rem 0 0;
   font-size: 0.92rem;
   color: var(--text-secondary);
   line-height: 1.5;
+}
+
+.news-more {
+  display: inline-block;
+  margin-top: 0.55rem;
+  font-size: 0.86rem;
+  font-weight: 600;
 }
 
 .announcement-card .prose {

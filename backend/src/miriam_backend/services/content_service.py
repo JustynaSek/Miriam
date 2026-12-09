@@ -12,14 +12,18 @@ from miriam_backend.db.models import (
     AnnouncementRow,
     BulletinRow,
     CalendarEventRow,
+    CommunityInfoRow,
     DailyReadingRow,
+    NewsPostRow,
 )
 from miriam_backend.models import (
     WEDNESDAY_WEEKDAY,
     Announcement,
     Bulletin,
     CalendarEvent,
+    CommunityInfo,
     DailyReading,
+    NewsPost,
 )
 
 TodayStatus = Literal["reading", "wednesday_meeting", "announcements_only", "no_data"]
@@ -117,6 +121,34 @@ async def get_upcoming_calendar(
     )
     rows = (await session.scalars(stmt)).all()
     return [_event_row_to_domain(row) for row in rows]
+
+
+async def get_news_posts(session: AsyncSession, *, limit: int = 10) -> list[NewsPost]:
+    """Return latest WordPress news posts sorted newest-first."""
+    stmt = (
+        select(NewsPostRow)
+        .order_by(NewsPostRow.published_at.desc(), NewsPostRow.wp_id.desc())
+        .limit(limit)
+    )
+    rows = (await session.scalars(stmt)).all()
+    return [
+        NewsPost(
+            wp_id=row.wp_id,
+            published_at=row.published_at,
+            title=row.title,
+            excerpt=row.excerpt,
+            url=row.url,
+        )
+        for row in rows
+    ]
+
+
+async def get_community_info(session: AsyncSession) -> CommunityInfo | None:
+    """Return the latest stored community contact & ministry info."""
+    row = await session.get(CommunityInfoRow, 1)
+    if row is None or not row.payload:
+        return None
+    return CommunityInfo.model_validate(row.payload)
 
 
 async def _find_adjacent_reading_dates(

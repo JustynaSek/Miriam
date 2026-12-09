@@ -59,6 +59,40 @@ export interface CalendarEvent {
   is_closest: boolean;
 }
 
+export interface NewsPost {
+  wp_id: number;
+  published_at: string;
+  title: string;
+  excerpt: string;
+  url: string;
+}
+
+export interface CommunityLeader {
+  role: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+}
+
+export interface MinistryAnimator {
+  ministry: string;
+  animator: string;
+}
+
+export interface CommunityInfo {
+  meeting_place: string | null;
+  prayer_emergency_sms_number: string | null;
+  prayer_emergency_rules: string[];
+  community_email: string | null;
+  website_url: string | null;
+  facebook_url: string | null;
+  intercessory_prayer_url: string;
+  editor_name: string | null;
+  leaders: CommunityLeader[];
+  ministries: MinistryAnimator[];
+  source_issue_number: number | null;
+}
+
 export interface TodayPayload {
   requested_date: string;
   status: TodayStatus;
@@ -131,4 +165,20 @@ export function todayLocalIsoDate(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function formatPolishDateTime(isoDateTime: string): string {
+  const parsed = new Date(isoDateTime);
+  if (Number.isNaN(parsed.getTime())) {
+    return isoDateTime;
+  }
+  return new Intl.DateTimeFormat('pl-PL', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(parsed);
+}
+
+export function cleanPhoneDigits(phone: string): string {
+  return phone.replace(/[^\d+]/g, '');
 }

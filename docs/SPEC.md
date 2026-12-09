@@ -133,5 +133,11 @@ Cel: potwierdzić 100% niezawodność ekstrakcji zanim napiszemy linijkę fronte
 3. Obsługa offline cache (Service Worker) + rejestracja `SwPush` + zapis postępu w `localStorage`/`IndexedDB`.
 
 ### Etap 4 — Deploy & testy na telefonie
-1. Deploy (np. Cloudflare Pages dla Angulara + darmowy/tani hosting dla FastAPI + crona) z HTTPS (wymagane dla PWA i Web Push).
+1. Deploy (np. jeden kontener FastAPI + zbudowany Angular PWA + SQLite na wolumenie na Fly.io) z HTTPS (wymagane dla PWA i Web Push) + darmowy cron w GitHub Actions.
 2. 2–3 tygodnie używania na własnym Androidzie, dopracowanie detali i prezentacja gotowego demo **diakonii medialnej**.
+
+### Przyszła Faza (po akceptacji diakonii medialnej i modlitewnej)
+- **Pogotowie Modlitewne 2.0 (w aplikacji):**
+  - Zgłaszanie intencji w aplikacji z wyborem odbiorcy (*Cała wspólnota* vs *Diakonia Modlitwy*).
+  - 1-klikowa moderacja dyżurnego przed rozesłaniem (ochrona przed spamem i nocnymi powiadomieniami).
+  - Darmowa wysyłka przez Web Push do chętnych (osobny przełącznik w ustawieniach + kod dostępu dla Diakonii Modlitwy), anonimowy licznik „🙏 Modlę się” oraz automatyczne wygaszanie intencji po 7 dniach.

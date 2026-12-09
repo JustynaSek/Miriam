@@ -117,3 +117,31 @@ class PushSubscriptionRow(Base):
         default=_utcnow,
         onupdate=_utcnow,
     )
+
+
+class NewsPostRow(Base):
+    """News/announcement post synced from WordPress `/wp-json/wp/v2/posts`."""
+
+    __tablename__ = "news_posts"
+
+    wp_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    title: Mapped[str] = mapped_column(String(512))
+    excerpt: Mapped[str] = mapped_column(Text, default="")
+    url: Mapped[str] = mapped_column(String(512))
+    synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class CommunityInfoRow(Base):
+    """Singleton row storing the latest extracted community contacts and ministries."""
+
+    __tablename__ = "community_info"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False, default=1)
+    source_issue_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    payload: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_utcnow,
+        onupdate=_utcnow,
+    )

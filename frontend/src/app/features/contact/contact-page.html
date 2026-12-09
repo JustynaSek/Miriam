@@ -1,0 +1,163 @@
+@if (loading()) {
+  <section class="card state-box" aria-busy="true">
+    <p>Ładowanie danych kontaktowych…</p>
+  </section>
+} @else if (info(); as contact) {
+  @if (contact.prayer_emergency_sms_number) {
+    <section class="card emergency-card">
+      <div class="emergency-header">
+        <span class="badge badge--accent">Tylko SMS · 08:00–20:00</span>
+        <span class="sms-number">{{ contact.prayer_emergency_sms_number }}</span>
+      </div>
+
+      <h1 class="card-heading">Pogotowie Modlitewne</h1>
+      <p class="muted">
+        Na ten numer wysyłamy <strong>wyłącznie wiadomości SMS</strong> z prośbą o modlitwę (bez
+        dzwonienia). W sprawach zagrożenia życia można pisać o każdej porze.
+      </p>
+
+      <label class="sms-field">
+        <div class="sms-field__top">
+          <span>Treść intencji (opcjonalnie przed wysłaniem)</span>
+          <span class="sms-counter" [class.sms-counter--over]="smsTooLong()">
+            {{ smsLength() }} / {{ maxSmsLength }}
+          </span>
+        </div>
+        <textarea
+          rows="3"
+          [ngModel]="smsText()"
+          (ngModelChange)="smsText.set($event)"
+          placeholder="Proszę o modlitwę w intencji..."
+        ></textarea>
+      </label>
+
+      @if (smsTooLong()) {
+        <p class="sms-warning" role="alert">
+          Przekroczono limit 160 znaków (1 SMS) zgodnie z regulaminem Pogotowia Modlitewnego.
+        </p>
+      }
+
+      <div class="emergency-actions">
+        @if (smsHref(); as href) {
+          <a class="btn btn--primary" [href]="href">Wyślij intencję SMS-em</a>
+        }
+        <button type="button" class="btn" (click)="copyEmergencyNumber()">
+          @if (copied()) {
+            Skopiowano ✓
+          } @else {
+            Kopiuj numer
+          }
+        </button>
+      </div>
+
+      @if (contact.prayer_emergency_rules.length > 0) {
+        <details class="rules-details">
+          <summary>Regulamin Pogotowia Modlitewnego ({{ contact.prayer_emergency_rules.length }} pkt)</summary>
+          <ol class="rules-list">
+            @for (rule of contact.prayer_emergency_rules; track $index) {
+              <li>{{ rule }}</li>
+            }
+          </ol>
+        </details>
+      }
+    </section>
+  }
+
+  @if (contact.leaders.length > 0) {
+    <section class="section">
+      <h2 class="section-title">Struktura Wspólnoty</h2>
+      <div class="list-stack">
+        @for (leader of contact.leaders; track $index) {
+          <article class="card leader-card">
+            <div class="leader-role">{{ leader.role }}</div>
+            <div class="leader-name">{{ leader.name }}</div>
+            @if (leader.phone || leader.email) {
+              <div class="contact-chips">
+                @if (leader.phone) {
+                  <a class="chip" [href]="phoneHref(leader.phone)">tel. {{ leader.phone }}</a>
+                }
+                @if (leader.email) {
+                  <a class="chip" [href]="'mailto:' + leader.email">{{ leader.email }}</a>
+                }
+              </div>
+            }
+          </article>
+        }
+      </div>
+    </section>
+  }
+
+  @if (contact.ministries.length > 0) {
+    <section class="section">
+      <h2 class="section-title">Animatorzy diakonii</h2>
+      <div class="card ministries-card">
+        <ul class="ministries-list">
+          @for (item of contact.ministries; track $index) {
+            <li class="ministry-row">
+              <span class="ministry-name">{{ item.ministry }}</span>
+              <span class="ministry-animator">{{ item.animator }}</span>
+            </li>
+          }
+        </ul>
+      </div>
+    </section>
+  }
+
+  <section class="section">
+    <h2 class="section-title">Wspólnota i zapisy</h2>
+    <div class="card info-card">
+      @if (contact.meeting_place) {
+        <div class="info-row">
+          <span class="info-label">Miejsce spotkań</span>
+          <span>{{ contact.meeting_place }}</span>
+        </div>
+      }
+      @if (contact.community_email) {
+        <div class="info-row">
+          <span class="info-label">E-mail wspólnoty</span>
+          <a [href]="'mailto:' + contact.community_email">{{ contact.community_email }}</a>
+        </div>
+      }
+      @if (contact.editor_name) {
+        <div class="info-row">
+          <span class="info-label">Redaktor biuletynu</span>
+          <span>{{ contact.editor_name }}</span>
+        </div>
+      }
+
+      <div class="external-links">
+        <a
+          class="btn"
+          [href]="contact.intercessory_prayer_url"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Zapisy: Modlitwa wstawiennicza →
+        </a>
+        @if (contact.website_url) {
+          <a class="btn" [href]="contact.website_url" target="_blank" rel="noopener noreferrer">
+            Strona miriam.rzeszow.pl
+          </a>
+        }
+        @if (contact.facebook_url) {
+          <a class="btn" [href]="contact.facebook_url" target="_blank" rel="noopener noreferrer">
+            Facebook Wspólnoty
+          </a>
+        }
+      </div>
+    </div>
+  </section>
+
+  @if (contact.source_issue_number) {
+    <footer class="source-footer">
+      Dane z Biuletynu nr {{ contact.source_issue_number }}
+    </footer>
+  }
+} @else {
+  <section class="card state-box">
+    <h1 class="card-heading">Brak danych kontaktowych</h1>
+    <p>
+      Dane kontaktowe uzupełnią się automatycznie przy najbliższej synchronizacji biuletynu.
+    </p>
+  </section>
+}
