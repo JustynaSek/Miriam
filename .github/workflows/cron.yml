@@ -22,7 +22,8 @@ jobs:
   run-scheduled-tasks:
     runs-on: ubuntu-latest
     steps:
-      - name: Validate required secrets
+      - name: Validate and sanitize required secrets
+        shell: bash
         env:
           APP_URL: ${{ secrets.MIRIAM_APP_URL }}
           SYNC_KEY: ${{ secrets.SYNC_API_KEY }}
@@ -32,19 +33,37 @@ jobs:
             exit 1
           fi
 
+          # Strip accidental "MIRIAM_APP_URL=" prefix, quotes, newlines, spaces, and non-URL chars
+          CLEAN_URL="$(printf '%s' "$APP_URL" \
+            | sed 's/^[[:space:]]*MIRIAM_APP_URL=//' \
+            | tr -cd 'A-Za-z0-9:/._-' \
+            | sed 's:/*$::')"
+
+          if [[ "$CLEAN_URL" != http://* && "$CLEAN_URL" != https://* ]]; then
+            CLEAN_URL="https://${CLEAN_URL}"
+          fi
+
+          if [[ ! "$CLEAN_URL" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/.*)?$ ]]; then
+            echo "Invalid MIRIAM_APP_URL format after sanitization (length=${#CLEAN_URL})."
+            echo "Expected e.g. https://miriam-companion.fly.dev"
+            exit 1
+          fi
+
+          echo "BASE_URL=${CLEAN_URL}" >> "$GITHUB_ENV"
+
       - name: Sync bulletin, calendar, and news
         if: >-
           (github.event_name == 'schedule' && github.event.schedule == '30 6,18 * * *') ||
           (github.event_name == 'workflow_dispatch' &&
             (inputs.action == 'sync' || inputs.action == 'both'))
+        shell: bash
         env:
-          APP_URL: ${{ secrets.MIRIAM_APP_URL }}
           SYNC_KEY: ${{ secrets.SYNC_API_KEY }}
         run: |
-          BASE_URL="${APP_URL%/}"
+          CLEAN_KEY="$(printf '%s' "$SYNC_KEY" | sed 's/^[[:space:]]*SYNC_API_KEY=//' | tr -d '[:space:]"'"'"'')"
           curl -fsS --retry 3 --retry-delay 5 --max-time 120 \
             -X POST \
-            -H "X-Sync-Key: ${SYNC_KEY}" \
+            -H "X-Sync-Key: ${CLEAN_KEY}" \
             "${BASE_URL}/api/internal/sync"
           echo ""
 
@@ -53,13 +72,13 @@ jobs:
           (github.event_name == 'schedule' && github.event.schedule == '5 * * * *') ||
           (github.event_name == 'workflow_dispatch' &&
             (inputs.action == 'push' || inputs.action == 'both'))
+        shell: bash
         env:
-          APP_URL: ${{ secrets.MIRIAM_APP_URL }}
           SYNC_KEY: ${{ secrets.SYNC_API_KEY }}
         run: |
-          BASE_URL="${APP_URL%/}"
+          CLEAN_KEY="$(printf '%s' "$SYNC_KEY" | sed 's/^[[:space:]]*SYNC_API_KEY=//' | tr -d '[:space:]"'"'"'')"
           curl -fsS --retry 3 --retry-delay 5 --max-time 60 \
             -X POST \
-            -H "X-Sync-Key: ${SYNC_KEY}" \
+            -H "X-Sync-Key: ${CLEAN_KEY}" \
             "${BASE_URL}/api/internal/dispatch-push"
           echo ""
