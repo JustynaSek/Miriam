@@ -4,8 +4,11 @@ on:
   schedule:
     # Dispatch due Web Push reminders every hour (minute :05 avoids :00 load spikes)
     - cron: "5 * * * *"
-    # Sync latest bulletin PDF (if new), calendar, and news twice daily (06:30 & 18:30 UTC)
-    - cron: "30 6,18 * * *"
+    # Sync twice daily: early morning (05:30 CET / 06:30 CEST) & evening (19:30 CET / 20:30 CEST)
+    - cron: "30 4,18 * * *"
+    # Extra Wednesday evening/night checks so Thursday's new bulletin is ready before morning
+    - cron: "30 20 * * 3"
+    - cron: "0 22 * * 3"
   workflow_dispatch:
     inputs:
       action:
@@ -53,7 +56,7 @@ jobs:
 
       - name: Sync bulletin, calendar, and news
         if: >-
-          (github.event_name == 'schedule' && github.event.schedule == '30 6,18 * * *') ||
+          (github.event_name == 'schedule' && github.event.schedule != '5 * * * *') ||
           (github.event_name == 'workflow_dispatch' &&
             (inputs.action == 'sync' || inputs.action == 'both'))
         shell: bash

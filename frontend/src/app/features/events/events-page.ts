@@ -3,6 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, forkJoin, of } from 'rxjs';
 
 import { ApiService } from '../../core/api.service';
+import { downloadEventIcs } from '../../core/ics';
 import {
   Bulletin,
   CalendarEvent,
@@ -50,6 +51,10 @@ export class EventsPageComponent implements OnInit {
 
   protected formatPostDate(iso: string): string {
     return formatPolishDateTime(iso);
+  }
+
+  protected addToCalendar(event: CalendarEvent): void {
+    downloadEventIcs(event);
   }
 
   protected load(): void {
