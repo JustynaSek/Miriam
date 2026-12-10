@@ -105,3 +105,20 @@ def test_settings_ignores_unrelated_global_database_url(monkeypatch: pytest.Monk
 
     settings = Settings(_env_file=None)  # type: ignore[call-arg]
     assert settings.database_url == "sqlite+aiosqlite:///./miriam.db"
+
+
+def test_settings_strips_accidental_whitespace_from_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from miriam_backend.config import Settings
+
+    monkeypatch.setenv("VAPID_PUBLIC_KEY", "  BJeEag_key  \n")
+    monkeypatch.setenv("VAPID_PRIVATE_KEY", "\tsecret-priv  ")
+    monkeypatch.setenv("SYNC_API_KEY", " my-sync-key ")
+    monkeypatch.setenv("GEMINI_API_KEY", "   ")
+
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert settings.vapid_public_key == "BJeEag_key"
+    assert settings.vapid_private_key == "secret-priv"
+    assert settings.sync_api_key == "my-sync-key"
+    assert settings.gemini_api_key is None

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from datetime import UTC, date, datetime
 from typing import Any, Literal, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -13,8 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from miriam_backend.db.models import DailyReadingRow, PushSubscriptionRow
 
+logger = logging.getLogger(__name__)
+
 ReminderSlot = Literal["morning", "evening"]
 ReadStatusKind = Literal["reading", "angelus"]
+TestPushStatus = Literal["sent", "not_found", "deactivated"]
 
 
 class PushDeliveryError(RuntimeError):
@@ -367,6 +371,12 @@ async def dispatch_due_reminders(
                             payload=payload,
                         )
                     except PushDeliveryError as exc:
+                        logger.warning(
+                            "Web Push reading delivery failed for device=%s status=%s: %s",
+                            sub.device_id,
+                            exc.status_code,
+                            exc,
+                        )
                         if exc.status_code in (404, 410):
                             sub.is_active = False
                             sub.updated_at = current_utc
@@ -398,6 +408,12 @@ async def dispatch_due_reminders(
                         payload=angelus_payload,
                     )
                 except PushDeliveryError as exc:
+                    logger.warning(
+                        "Web Push Angelus delivery failed for device=%s status=%s: %s",
+                        sub.device_id,
+                        exc.status_code,
+                        exc,
+                    )
                     if exc.status_code in (404, 410):
                         sub.is_active = False
                         sub.updated_at = current_utc
@@ -420,3 +436,55 @@ async def dispatch_due_reminders(
         deactivated_count=deactivated_count,
         failed_count=failed_count,
     )
+
+
+async def send_test_notification(
+    session: AsyncSession,
+    sender: PushSender,
+    *,
+    device_id: str,
+) -> TestPushStatus:
+    """Send an immediate test Web Push notification to a single subscribed device."""
+    row = await session.get(PushSubscriptionRow, device_id)
+    if row is None or not row.is_active:
+        return "not_found"
+
+    payload: dict[str, Any] = {
+        "notification": {
+            "title": "Biuletyn Miriam — test powiadomień",
+            "body": "Powiadomienia działają poprawnie! Kliknij, aby otworzyć aplikację.",
+            "tag": "miriam-test-notification",
+            "data": {
+                "kind": "test",
+                "onActionClick": {
+                    "default": {
+                        "operation": "navigateLastFocusedOrOpen",
+                        "url": "/",
+                    }
+                },
+            },
+        }
+    }
+
+    try:
+        await sender.send(
+            endpoint=row.endpoint,
+            p256dh=row.p256dh,
+            auth=row.auth,
+            payload=payload,
+        )
+    except PushDeliveryError as exc:
+        logger.warning(
+            "Test Web Push delivery failed for device=%s status=%s: %s",
+            device_id,
+            exc.status_code,
+            exc,
+        )
+        if exc.status_code in (404, 410):
+            row.is_active = False
+            row.updated_at = datetime.now(UTC)
+            await session.commit()
+            return "deactivated"
+        raise
+
+    return "sent"

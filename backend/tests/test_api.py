@@ -253,6 +253,13 @@ async def test_push_subscription_lifecycle_and_dispatch(api_client: httpx.AsyncC
     assert dispatch_resp.status_code == 200
     assert dispatch_resp.json()["checked_subscriptions"] == 1
 
+    test_push_resp = await api_client.post(
+        f"/api/internal/test-push/{device_id}",
+        headers={"X-Sync-Key": "super-secret-cron-key"},
+    )
+    assert test_push_resp.status_code == 200
+    assert test_push_resp.json() == {"status": "sent"}
+
     delete_resp = await api_client.delete(f"/api/push/subscriptions/{device_id}")
     assert delete_resp.status_code == 204
 

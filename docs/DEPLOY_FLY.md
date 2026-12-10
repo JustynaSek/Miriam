@@ -88,8 +88,15 @@ Sprawdź, czy działa: `https://<twoja-nazwa>.fly.dev/api/health` powinno zwróc
 3. Wejdź w zakładkę **Actions → Miriam Scheduled Sync & Web Push → Run workflow** (wybierz `sync`) — po ~15 sekundach w bazie na produkcji pojawią się bieżący biuletyn, 47 spotkań, 10 aktualności i kontakty!
 
 Od tego momentu GitHub Actions sam będzie:
-- 2× dziennie sprawdzał nowy biuletyn, kalendarz i aktualności,
+- 2× dziennie (+ w środy wieczorem) sprawdzał nowy biuletyn, kalendarz i aktualności,
 - co godzinę wysyłał zaplanowane powiadomienia Web Push (biuletyn + Anioł Pański).
+
+> **Ważne o punktualności powiadomień (rekomendowany cron-job.org):**
+> Darmowy `schedule` w GitHub Actions potrafi opóźniać lub pomijać godzinowe zadania w godzinach szczytu. Aby powiadomienia (np. Anioł Pański o 12:00 i Biuletyn o 14:00) przychodziły **punktualnie co do minuty**, dodaj darmowe zadanie na [cron-job.org](https://cron-job.org) (bez karty):
+> 1. **Create cronjob** → Title: `Miriam Web Push`, URL: `https://<twoja-nazwa>.fly.dev/api/internal/dispatch-push`
+> 2. **Execution schedule:** Every hour at minute `01` (np. `12:01`, `14:01`…)
+> 3. Zakładka **Advanced** → Request method: **`POST`**, Headers: Key = `X-Sync-Key`, Value = Twój `SYNC_API_KEY` → **Save**.
+> *(Analogicznie możesz dodać drugi job dla `POST .../api/internal/sync` np. o `06:00` i `21:30`).*
 
 ---
 

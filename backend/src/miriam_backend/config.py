@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,6 +28,25 @@ class Settings(BaseSettings):
     vapid_public_key: str | None = None
     vapid_private_key: str | None = None
     vapid_subject: str = "mailto:admin@example.com"
+
+    @field_validator(
+        "gemini_api_key",
+        "sync_api_key",
+        "vapid_public_key",
+        "vapid_private_key",
+        mode="before",
+    )
+    @classmethod
+    def _strip_optional_secrets(cls, value: str | None) -> str | None:
+        if isinstance(value, str):
+            cleaned = value.strip()
+            return cleaned or None
+        return value
+
+    @field_validator("vapid_subject", mode="before")
+    @classmethod
+    def _strip_vapid_subject(cls, value: str) -> str:
+        return value.strip() if isinstance(value, str) else value
 
     @property
     def database_url(self) -> str:

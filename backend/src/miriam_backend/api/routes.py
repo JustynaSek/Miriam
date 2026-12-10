@@ -29,6 +29,7 @@ from miriam_backend.services.content_service import (
     get_upcoming_calendar,
 )
 from miriam_backend.services.push_service import (
+    PushDeliveryError,
     PushDispatchSummary,
     PushSender,
     PushSubscriptionInfo,
@@ -36,6 +37,7 @@ from miriam_backend.services.push_service import (
     ReadStatusUpdate,
     delete_subscription,
     dispatch_due_reminders,
+    send_test_notification,
     update_read_status,
     upsert_subscription,
 )
@@ -56,6 +58,12 @@ class VapidPublicKeyResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     public_key: str
+
+
+class TestPushResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    status: str = "sent"
 
 
 def _today_warsaw() -> date:
@@ -193,6 +201,39 @@ async def post_read_status(
             detail="Subscription not found.",
         )
     return info
+
+
+@router.post(
+    "/internal/test-push/{device_id}",
+    response_model=TestPushResponse,
+    dependencies=[Depends(verify_sync_api_key)],
+    tags=["internal"],
+)
+async def post_test_push(
+    device_id: Annotated[str, Path(min_length=8, max_length=64)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    sender: Annotated[PushSender, Depends(get_push_sender)],
+) -> TestPushResponse:
+    """Send an immediate test push notification to verify Web Push end-to-end."""
+    try:
+        outcome = await send_test_notification(session, sender, device_id=device_id)
+    except PushDeliveryError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Push delivery failed (status={exc.status_code}): {exc}",
+        ) from exc
+
+    if outcome == "not_found":
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Active push subscription not found for this device.",
+        )
+    if outcome == "deactivated":
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="Push subscription expired. Please disable and re-enable reminders.",
+        )
+    return TestPushResponse(status="sent")
 
 
 @router.post(
