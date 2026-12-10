@@ -7,6 +7,7 @@ import { FontSizeScale, ThemeMode } from './models';
 const STORAGE_KEYS = {
   readDates: 'miriam.readDates.v1',
   angelusDates: 'miriam.angelusDates.v1',
+  notes: 'miriam.notes.v1',
   theme: 'miriam.theme.v1',
   fontSize: 'miriam.fontSize.v1',
   deviceId: 'miriam.deviceId.v1',
@@ -37,6 +38,9 @@ export class ReadingProgressService {
   readonly angelusDates = this._angelusDates.asReadonly();
   readonly angelusDatesSet = computed(() => new Set(this._angelusDates()));
   readonly totalAngelusCount = computed(() => this._angelusDates().length);
+
+  private readonly _notes = signal<Readonly<Record<string, string>>>(this.loadNotes());
+  readonly notes = this._notes.asReadonly();
 
   readonly theme = signal<ThemeMode>(this.loadTheme());
   readonly fontSize = signal<FontSizeScale>(this.loadFontSize());
@@ -139,6 +143,25 @@ export class ReadingProgressService {
     }
   }
 
+  getNote(dateIso: string): string {
+    return this._notes()[dateIso] ?? '';
+  }
+
+  hasNote(dateIso: string): boolean {
+    return this.getNote(dateIso).trim().length > 0;
+  }
+
+  setNote(dateIso: string, text: string): void {
+    const next: Record<string, string> = { ...this._notes() };
+    if (text.trim().length === 0) {
+      delete next[dateIso];
+    } else {
+      next[dateIso] = text;
+    }
+    this._notes.set(next);
+    this.safeSetItem(STORAGE_KEYS.notes, JSON.stringify(next));
+  }
+
   toggleTheme(): void {
     this.theme.update((mode) => (mode === 'light' ? 'dark' : 'light'));
   }
@@ -183,6 +206,28 @@ export class ReadingProgressService {
       // Ignore malformed storage values
     }
     return [];
+  }
+
+  private loadNotes(): Record<string, string> {
+    const raw = this.safeGetItem(STORAGE_KEYS.notes);
+    if (!raw) {
+      return {};
+    }
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const cleaned: Record<string, string> = {};
+        for (const [key, val] of Object.entries(parsed)) {
+          if (typeof val === 'string' && val.trim().length > 0) {
+            cleaned[key] = val;
+          }
+        }
+        return cleaned;
+      }
+    } catch {
+      // Ignore malformed storage values
+    }
+    return {};
   }
 
   private loadTheme(): ThemeMode {

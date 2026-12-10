@@ -104,6 +104,47 @@
   }
 }
 
+.notes-box {
+  padding: 0.85rem 1rem;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.notes-box__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.notes-box__body {
+  margin-top: 0.7rem;
+
+  textarea {
+    width: 100%;
+    padding: 0.65rem 0.75rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-family: var(--font-reading);
+    font-size: 0.96rem;
+    line-height: 1.55;
+    resize: vertical;
+  }
+}
+
+.notes-box__hint {
+  margin: 0.4rem 0 0;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
 .reading-action {
   margin-top: 0.4rem;
 }

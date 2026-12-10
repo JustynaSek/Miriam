@@ -123,6 +123,11 @@
         @if (closest.details) {
           <p class="event-details">{{ closest.details }}</p>
         }
+        <div class="event-actions">
+          <button type="button" class="btn btn--sm" (click)="addToCalendar(closest)">
+            + Dodaj do kalendarza
+          </button>
+        </div>
       </article>
     } @else {
       <div class="card state-box">
@@ -139,6 +144,11 @@
             @if (event.details) {
               <p class="event-details">{{ event.details }}</p>
             }
+            <div class="event-actions">
+              <button type="button" class="btn btn--sm" (click)="addToCalendar(event)">
+                + Dodaj do kalendarza
+              </button>
+            </div>
           </article>
         }
       </div>

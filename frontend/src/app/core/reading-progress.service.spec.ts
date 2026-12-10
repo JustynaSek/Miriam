@@ -89,4 +89,18 @@ describe('ReadingProgressService', () => {
     service.toggleTheme();
     expect(service.theme()).not.toBe(initialTheme);
   });
+
+  it('stores and clears private local reflection notes by date', () => {
+    expect(service.hasNote('2026-12-10')).toBeFalse();
+    expect(service.getNote('2026-12-10')).toBe('');
+
+    service.setNote('2026-12-10', 'Moja refleksja z czwartku.');
+    expect(service.hasNote('2026-12-10')).toBeTrue();
+    expect(service.getNote('2026-12-10')).toBe('Moja refleksja z czwartku.');
+    expect(localStorage.getItem('miriam.notes.v1')).toContain('Moja refleksja');
+
+    service.setNote('2026-12-10', '   ');
+    expect(service.hasNote('2026-12-10')).toBeFalse();
+    expect(service.getNote('2026-12-10')).toBe('');
+  });
 });

@@ -1,5 +1,6 @@
 import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { catchError, of, switchMap } from 'rxjs';
 
@@ -16,7 +17,7 @@ import { SafeMarkdownPipe } from '../../core/safe-markdown.pipe';
 @Component({
   selector: 'app-today-page',
   standalone: true,
-  imports: [RouterLink, SafeMarkdownPipe],
+  imports: [FormsModule, RouterLink, SafeMarkdownPipe],
   templateUrl: './today-page.html',
   styleUrl: './today-page.scss',
 })
@@ -49,6 +50,13 @@ export class TodayPageComponent implements OnInit {
     const reading = this.payload()?.reading;
     return reading ? this.progress.isRead(reading.reading_date) : false;
   });
+
+  protected readonly currentNote = computed(() => {
+    const reading = this.payload()?.reading;
+    return reading ? this.progress.getNote(reading.reading_date) : '';
+  });
+
+  protected readonly hasCurrentNote = computed(() => this.currentNote().trim().length > 0);
 
   ngOnInit(): void {
     this.route.queryParamMap
@@ -112,6 +120,14 @@ export class TodayPageComponent implements OnInit {
       return;
     }
     this.progress.toggleRead(reading.reading_date);
+  }
+
+  protected updateCurrentNote(text: string): void {
+    const reading = this.payload()?.reading;
+    if (!reading) {
+      return;
+    }
+    this.progress.setNote(reading.reading_date, text);
   }
 
   protected shortDate(isoDate: string): string {

@@ -56,6 +56,26 @@
         </section>
       }
 
+      <details class="notes-box" [open]="hasCurrentNote()">
+        <summary class="notes-box__summary">
+          <span>Moja notatka z tego dnia</span>
+          @if (hasCurrentNote()) {
+            <span class="badge badge--success">Zapisano</span>
+          }
+        </summary>
+        <div class="notes-box__body">
+          <textarea
+            rows="4"
+            [ngModel]="currentNote()"
+            (ngModelChange)="updateCurrentNote($event)"
+            placeholder="Zapisz swoją refleksję, myśl lub intencję z dzisiejszego rozważania..."
+          ></textarea>
+          <p class="notes-box__hint">
+            Notatka jest zapisywana prywatnie wyłącznie w pamięci tego urządzenia.
+          </p>
+        </div>
+      </details>
+
       <div class="reading-action">
         <button
           type="button"
