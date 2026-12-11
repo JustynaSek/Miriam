@@ -140,7 +140,13 @@
     @if (push.errorMessage(); as err) {
       <p class="feedback feedback--err" role="alert">{{ err }}</p>
     }
-    @if (!push.isSupported) {
+    @if (push.requiresIosHomeScreenInstall) {
+      <p class="hint">
+        <strong>iPhone / iPad:</strong> aby otrzymywać powiadomienia, otwórz tę stronę w
+        <strong>Safari</strong>, dotknij ikony <em>Udostępnij</em> (kwadrat ze strzałką w górę) →
+        <em>Dodaj do ekranu początkowego</em>, a następnie otwórz aplikację z nowej ikony.
+      </p>
+    } @else if (!push.isSupported) {
       <p class="hint">
         Wskazówka: aby korzystać z powiadomień na telefonie, otwórz opublikowaną aplikację przez
         HTTPS i wybierz w przeglądarce <em>Zainstaluj aplikację</em> (Android) lub

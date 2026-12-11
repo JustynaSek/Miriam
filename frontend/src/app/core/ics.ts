@@ -119,5 +119,6 @@ export function downloadEventIcs(event: CalendarEvent): void {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  // Delay revoking blob URL so iOS Safari finishes handing the .ics file to Apple Calendar
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
