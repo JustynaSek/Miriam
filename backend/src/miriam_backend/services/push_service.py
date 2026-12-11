@@ -3,7 +3,7 @@
 import asyncio
 import json
 import logging
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -16,9 +16,14 @@ from miriam_backend.db.models import DailyReadingRow, PushSubscriptionRow
 
 logger = logging.getLogger(__name__)
 
-ReminderSlot = Literal["morning", "evening"]
+ReminderSlot = Literal["morning", "evening", "snooze"]
 ReadStatusKind = Literal["reading", "angelus"]
 TestPushStatus = Literal["sent", "not_found", "deactivated"]
+
+# Keep Web Push queued up to 4 hours if the phone is offline or in Android Doze mode,
+# and mark Urgency=high so FCM/APNs delivers immediately instead of deferring/dropping.
+DEFAULT_PUSH_TTL_SECONDS = 4 * 60 * 60
+DEFAULT_PUSH_HEADERS: dict[str, str] = {"Urgency": "high"}
 
 
 class PushDeliveryError(RuntimeError):
@@ -72,6 +77,8 @@ class PyWebPushSender:
                     data=serialized,
                     vapid_private_key=self._vapid_private_key,
                     vapid_claims=vapid_claims,
+                    ttl=DEFAULT_PUSH_TTL_SECONDS,
+                    headers=DEFAULT_PUSH_HEADERS,
                     timeout=10,
                 )
             except WebPushException as exc:
@@ -124,7 +131,26 @@ class PushSubscriptionInfo(BaseModel):
     timezone: str
     last_read_date: date | None
     last_angelus_date: date | None
+    snooze_date: date | None = None
+    snooze_hour: int | None = None
     is_active: bool
+
+
+class SnoozeRequest(BaseModel):
+    """Request payload for a one-time reading reminder snooze."""
+
+    model_config = ConfigDict(frozen=True)
+
+    hours: int = Field(default=1, ge=1, le=6)
+
+
+class SnoozeResponse(BaseModel):
+    """Response confirming the one-time snoozed reminder target date and hour."""
+
+    model_config = ConfigDict(frozen=True)
+
+    snooze_date: date
+    snooze_hour: int
 
 
 class ReadStatusUpdate(BaseModel):
@@ -160,6 +186,8 @@ def _row_to_info(row: PushSubscriptionRow) -> PushSubscriptionInfo:
         timezone=row.timezone,
         last_read_date=row.last_read_date,
         last_angelus_date=row.last_angelus_date,
+        snooze_date=row.snooze_date,
+        snooze_hour=row.snooze_hour,
         is_active=row.is_active,
     )
 
@@ -199,6 +227,10 @@ async def upsert_subscription(
         )
         session.add(row)
     else:
+        morning_changed = row.morning_hour != payload.morning_hour
+        evening_changed = row.evening_hour != payload.evening_hour
+        angelus_changed = row.angelus_hour != payload.angelus_hour
+
         row.endpoint = payload.endpoint
         row.p256dh = payload.keys.p256dh
         row.auth = payload.keys.auth
@@ -208,6 +240,14 @@ async def upsert_subscription(
         row.timezone = payload.timezone
         row.is_active = True
         row.updated_at = now
+
+        if (morning_changed and row.last_notified_slot == "morning") or (
+            evening_changed and row.last_notified_slot == "evening"
+        ):
+            row.last_notified_date = None
+            row.last_notified_slot = None
+        if angelus_changed:
+            row.last_angelus_notified_date = None
 
     await session.commit()
     return _row_to_info(row)
@@ -244,12 +284,48 @@ async def update_read_status(
         if update.is_read:
             if row.last_read_date is None or update.read_date >= row.last_read_date:
                 row.last_read_date = update.read_date
+            if row.snooze_date == update.read_date:
+                row.snooze_date = None
+                row.snooze_hour = None
         elif row.last_read_date == update.read_date:
             row.last_read_date = None
 
     row.updated_at = datetime.now(UTC)
     await session.commit()
     return _row_to_info(row)
+
+
+async def snooze_reminder(
+    session: AsyncSession,
+    *,
+    device_id: str,
+    hours: int = 1,
+    now_utc: datetime | None = None,
+) -> SnoozeResponse | None:
+    """Schedule a one-time reading reminder `hours` from now without altering regular hours."""
+    row = await session.get(PushSubscriptionRow, device_id)
+    if row is None or not row.is_active:
+        return None
+
+    current_utc = now_utc or datetime.now(UTC)
+    if current_utc.tzinfo is None:
+        current_utc = current_utc.replace(tzinfo=UTC)
+
+    try:
+        tz = ZoneInfo(row.timezone)
+    except ZoneInfoNotFoundError:
+        tz = ZoneInfo("Europe/Warsaw")
+
+    target_local = current_utc.astimezone(tz) + timedelta(hours=hours)
+    row.snooze_date = target_local.date()
+    row.snooze_hour = target_local.hour
+    if row.last_notified_slot == "snooze":
+        row.last_notified_date = None
+        row.last_notified_slot = None
+    row.updated_at = current_utc
+
+    await session.commit()
+    return SnoozeResponse(snooze_date=row.snooze_date, snooze_hour=row.snooze_hour)
 
 
 def _build_ngsw_notification_payload(
@@ -261,6 +337,9 @@ def _build_ngsw_notification_payload(
     if slot == "morning":
         title = "Biuletyn Miriam — czytanie na dziś"
         body = f"{reading.title} (10–15 min formacji)"
+    elif slot == "snooze":
+        title = "Przypomnienie — dzisiejsze czytanie"
+        body = f"Wracamy do dzisiejszego wpisu: „{reading.title}”."
     else:
         title = "Przypomnienie — dzisiejsze czytanie"
         body = f"Czeka jeszcze dzisiejszy wpis: „{reading.title}”."
@@ -270,13 +349,18 @@ def _build_ngsw_notification_payload(
             "title": title,
             "body": body,
             "tag": f"miriam-reading-{reading.reading_date.isoformat()}",
+            "actions": [{"action": "snooze", "title": "Za godzinę"}],
             "data": {
                 "date": reading.reading_date.isoformat(),
                 "onActionClick": {
                     "default": {
                         "operation": "navigateLastFocusedOrOpen",
                         "url": "/",
-                    }
+                    },
+                    "snooze": {
+                        "operation": "navigateLastFocusedOrOpen",
+                        "url": "/?snooze=1",
+                    },
                 },
             },
         }
@@ -304,7 +388,13 @@ def _build_angelus_notification_payload(local_date: date) -> dict[str, Any]:
     }
 
 
-def _match_reminder_slot(sub: PushSubscriptionRow, local_hour: int) -> ReminderSlot | None:
+def _match_reminder_slot(
+    sub: PushSubscriptionRow,
+    local_date: date,
+    local_hour: int,
+) -> ReminderSlot | None:
+    if sub.snooze_date == local_date and sub.snooze_hour == local_hour:
+        return "snooze"
     if sub.morning_hour is not None and sub.morning_hour == local_hour:
         return "morning"
     if sub.evening_hour is not None and sub.evening_hour == local_hour:
@@ -347,11 +437,14 @@ async def dispatch_due_reminders(
         local_date = local_now.date()
 
         # 1) Daily formation reading reminder (only on days with a bulletin reading)
-        slot = _match_reminder_slot(sub, local_now.hour)
+        slot = _match_reminder_slot(sub, local_date, local_now.hour)
         if slot is not None and not (
             sub.last_notified_date == local_date and sub.last_notified_slot == slot
         ):
             if sub.last_read_date == local_date:
+                if slot == "snooze":
+                    sub.snooze_date = None
+                    sub.snooze_hour = None
                 skipped_already_read += 1
             else:
                 if local_date not in reading_cache:
@@ -360,6 +453,9 @@ async def dispatch_due_reminders(
                     )
                 reading = reading_cache[local_date]
                 if reading is None:
+                    if slot == "snooze":
+                        sub.snooze_date = None
+                        sub.snooze_hour = None
                     skipped_no_reading += 1
                 else:
                     payload = _build_ngsw_notification_payload(slot=slot, reading=reading)
@@ -386,6 +482,9 @@ async def dispatch_due_reminders(
                     else:
                         sub.last_notified_date = local_date
                         sub.last_notified_slot = slot
+                        if slot == "snooze":
+                            sub.snooze_date = None
+                            sub.snooze_hour = None
                         sub.updated_at = current_utc
                         sent_count += 1
 
@@ -427,7 +526,7 @@ async def dispatch_due_reminders(
                     angelus_sent_count += 1
 
     await session.commit()
-    return PushDispatchSummary(
+    summary = PushDispatchSummary(
         checked_subscriptions=len(subs),
         sent_count=sent_count,
         angelus_sent_count=angelus_sent_count,
@@ -436,6 +535,18 @@ async def dispatch_due_reminders(
         deactivated_count=deactivated_count,
         failed_count=failed_count,
     )
+    logger.info(
+        "Web Push dispatch complete: checked=%d sent=%d angelus=%d skipped_read=%d "
+        "skipped_no_reading=%d deactivated=%d failed=%d",
+        summary.checked_subscriptions,
+        summary.sent_count,
+        summary.angelus_sent_count,
+        summary.skipped_already_read,
+        summary.skipped_no_reading,
+        summary.deactivated_count,
+        summary.failed_count,
+    )
+    return summary
 
 
 async def send_test_notification(

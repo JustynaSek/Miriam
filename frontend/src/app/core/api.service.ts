@@ -79,4 +79,14 @@ export class ApiService {
       { read_date: readDate, is_read: isRead, kind },
     );
   }
+
+  snoozeReadingReminder(
+    deviceId: string,
+    hours = 1,
+  ): Observable<{ snooze_date: string; snooze_hour: number }> {
+    return this.http.post<{ snooze_date: string; snooze_hour: number }>(
+      `${this.baseUrl}/api/push/subscriptions/${encodeURIComponent(deviceId)}/snooze`,
+      { hours },
+    );
+  }
 }

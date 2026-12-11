@@ -35,9 +35,12 @@ from miriam_backend.services.push_service import (
     PushSubscriptionInfo,
     PushSubscriptionUpsert,
     ReadStatusUpdate,
+    SnoozeRequest,
+    SnoozeResponse,
     delete_subscription,
     dispatch_due_reminders,
     send_test_notification,
+    snooze_reminder,
     update_read_status,
     upsert_subscription,
 )
@@ -201,6 +204,27 @@ async def post_read_status(
             detail="Subscription not found.",
         )
     return info
+
+
+@router.post(
+    "/push/subscriptions/{device_id}/snooze",
+    response_model=SnoozeResponse,
+    tags=["push"],
+)
+async def post_snooze_reminder(
+    device_id: Annotated[str, Path(min_length=8, max_length=64)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    payload: SnoozeRequest | None = None,
+) -> SnoozeResponse:
+    """Schedule a one-time reading reminder N hours later without changing regular hours."""
+    req = payload or SnoozeRequest()
+    result = await snooze_reminder(session, device_id=device_id, hours=req.hours)
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Active push subscription not found for this device.",
+        )
+    return result
 
 
 @router.post(

@@ -9,6 +9,7 @@ import {
   DAY_LABELS_PL,
   formatPolishDate,
   formatPolishShortDate,
+  todayLocalIsoDate,
   TodayPayload,
 } from '../../core/models';
 import { ReadingProgressService } from '../../core/reading-progress.service';
@@ -32,6 +33,11 @@ export class TodayPageComponent implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly payload = signal<TodayPayload | null>(null);
   protected readonly requestedQueryDate = signal<string | null>(null);
+  protected readonly snoozeBusy = signal(false);
+  protected readonly snoozeMessage = signal<string | null>(null);
+  protected readonly snoozeError = signal<string | null>(null);
+
+  private readonly todayIso = todayLocalIsoDate();
 
   protected readonly dayLabel = computed(() => {
     const reading = this.payload()?.reading;
@@ -51,6 +57,16 @@ export class TodayPageComponent implements OnInit {
     return reading ? this.progress.isRead(reading.reading_date) : false;
   });
 
+  protected readonly canSnoozeCurrent = computed(() => {
+    const reading = this.payload()?.reading;
+    return Boolean(
+      reading &&
+        reading.reading_date === this.todayIso &&
+        this.progress.pushEnabled() &&
+        !this.isCurrentReadingDone(),
+    );
+  });
+
   protected readonly currentNote = computed(() => {
     const reading = this.payload()?.reading;
     return reading ? this.progress.getNote(reading.reading_date) : '';
@@ -64,6 +80,15 @@ export class TodayPageComponent implements OnInit {
         takeUntilDestroyed(this.destroyRef),
         switchMap((params) => {
           const dateParam = params.get('date');
+          const snoozeParam = params.get('snooze');
+          if (snoozeParam === '1' && this.progress.pushEnabled()) {
+            this.snoozeOneHour();
+            void this.router.navigate([], {
+              queryParams: { snooze: null },
+              queryParamsHandling: 'merge',
+              replaceUrl: true,
+            });
+          }
           this.requestedQueryDate.set(dateParam);
           this.loading.set(true);
           this.error.set(null);
@@ -128,6 +153,30 @@ export class TodayPageComponent implements OnInit {
       return;
     }
     this.progress.setNote(reading.reading_date, text);
+  }
+
+  protected snoozeOneHour(): void {
+    if (this.snoozeBusy()) {
+      return;
+    }
+    this.snoozeBusy.set(true);
+    this.snoozeError.set(null);
+    this.api
+      .snoozeReadingReminder(this.progress.deviceId, 1)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        catchError(() => {
+          this.snoozeError.set('Nie udało się przesunąć przypomnienia. Spróbuj ponownie.');
+          return of(null);
+        }),
+      )
+      .subscribe((resp) => {
+        this.snoozeBusy.set(false);
+        if (resp) {
+          const hh = String(resp.snooze_hour).padStart(2, '0');
+          this.snoozeMessage.set(`Przypomnę Ci jeszcze raz o ${hh}:00 (tylko dziś).`);
+        }
+      });
   }
 
   protected shortDate(isoDate: string): string {
