@@ -43,11 +43,21 @@ export class PushNotificationsService {
     typeof Notification !== 'undefined';
 
   readonly busy = signal(false);
+  readonly saveState = signal<'idle' | 'saving' | 'saved' | 'error'>('idle');
   readonly statusMessage = signal<string | null>(null);
   readonly errorMessage = signal<string | null>(null);
 
   private cachedVapidPublicKey: string | null = null;
   private vapidKeyRequest: Promise<string> | null = null;
+  private saveSeq = 0;
+
+  clearFeedback(): void {
+    this.errorMessage.set(null);
+    this.statusMessage.set(null);
+    if (this.saveState() !== 'saving') {
+      this.saveState.set('idle');
+    }
+  }
 
   prefetchVapidKey(): void {
     if (!this.isSupported || this.cachedVapidPublicKey || this.vapidKeyRequest) {
@@ -136,21 +146,91 @@ export class PushNotificationsService {
       );
 
       this.progress.setPushState(true, morningHour, eveningHour, angelusHour);
-      this.statusMessage.set('Przypomnienia zostały zapisane.');
+      this.saveState.set('saved');
+      this.statusMessage.set('Przypomnienia zostały włączone.');
     } catch (err) {
       const message =
         err instanceof Error
           ? err.message
           : 'Nie udało się włączyć powiadomień. Sprawdź uprawnienia przeglądarki.';
+      this.saveState.set('error');
       this.errorMessage.set(message);
     } finally {
       this.busy.set(false);
     }
   }
 
-  async disable(): Promise<void> {
+  /**
+   * Silently save updated reminder hours for an already-enabled subscription
+   * without disabling form controls or disrupting focus/scroll on mobile.
+   */
+  async updateHours(
+    morningHour: number | null,
+    eveningHour: number | null,
+    angelusHour: number | null,
+  ): Promise<boolean> {
+    if (!this.isSupported || !this.progress.pushEnabled()) {
+      return false;
+    }
+
+    const seq = ++this.saveSeq;
     this.errorMessage.set(null);
     this.statusMessage.set(null);
+    this.saveState.set('saving');
+
+    try {
+      let subscription = await firstValueFrom(this.swPush.subscription);
+      if (!subscription) {
+        const publicKey = await this.getVapidPublicKey();
+        subscription = await this.swPush.requestSubscription({
+          serverPublicKey: publicKey,
+        });
+      }
+
+      const json = subscription.toJSON();
+      const endpoint = json.endpoint;
+      const p256dh = json.keys?.['p256dh'];
+      const auth = json.keys?.['auth'];
+
+      if (!endpoint || !p256dh || !auth) {
+        throw new Error('Przeglądarka zwróciła niekompletną subskrypcję Web Push.');
+      }
+
+      const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Warsaw';
+      await firstValueFrom(
+        this.api.upsertPushSubscription(this.progress.deviceId, {
+          endpoint,
+          keys: { p256dh, auth },
+          morning_hour: morningHour,
+          evening_hour: eveningHour,
+          angelus_hour: angelusHour,
+          timezone,
+        }),
+      );
+
+      if (seq === this.saveSeq) {
+        this.progress.setPushState(true, morningHour, eveningHour, angelusHour);
+        this.saveState.set('saved');
+      }
+      return true;
+    } catch (err) {
+      if (seq === this.saveSeq) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Nie udało się zapisać nowych godzin. Sprawdź połączenie z internetem.';
+        this.saveState.set('error');
+        this.errorMessage.set(message);
+      }
+      return false;
+    }
+  }
+
+  async disable(): Promise<void> {
+    this.saveSeq++;
+    this.errorMessage.set(null);
+    this.statusMessage.set(null);
+    this.saveState.set('idle');
     this.busy.set(true);
 
     try {

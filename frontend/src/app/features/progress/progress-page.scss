@@ -8,10 +8,46 @@
   }
 }
 
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-height: 1.85rem;
+}
+
 .section-title {
   margin: 0;
   font-size: 1.2rem;
   font-weight: 700;
+}
+
+.autosave-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.22rem 0.65rem;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+
+  &--saving {
+    background: var(--bg-accent-soft);
+    color: var(--accent);
+  }
+
+  &--saved {
+    background: var(--bg-success-soft);
+    color: var(--success);
+  }
+
+  &--error {
+    background: var(--bg-subtle);
+    color: var(--danger);
+  }
 }
 
 .progress-card,
@@ -170,6 +206,10 @@
 
   &--ok {
     color: var(--success);
+  }
+
+  &--warn {
+    color: var(--accent);
   }
 
   &--err {
