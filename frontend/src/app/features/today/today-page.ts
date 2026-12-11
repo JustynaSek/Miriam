@@ -34,10 +34,10 @@ export class TodayPageComponent implements OnInit {
   protected readonly payload = signal<TodayPayload | null>(null);
   protected readonly requestedQueryDate = signal<string | null>(null);
   protected readonly snoozeBusy = signal(false);
-  protected readonly snoozeMessage = signal<string | null>(null);
   protected readonly snoozeError = signal<string | null>(null);
+  protected readonly now = signal<Date>(new Date());
 
-  private readonly todayIso = todayLocalIsoDate();
+  protected readonly todayIso = computed(() => todayLocalIsoDate(this.now()));
 
   protected readonly dayLabel = computed(() => {
     const reading = this.payload()?.reading;
@@ -57,13 +57,25 @@ export class TodayPageComponent implements OnInit {
     return reading ? this.progress.isRead(reading.reading_date) : false;
   });
 
+  protected readonly activeSnooze = computed(() =>
+    this.progress.getActiveSnoozeForDate(this.todayIso(), this.now()),
+  );
+
+  protected readonly activeSnoozeLabel = computed(() => {
+    const snooze = this.activeSnooze();
+    return snooze ? `${String(snooze.hour).padStart(2, '0')}:00` : null;
+  });
+
+  protected readonly isPastLateCutoff = computed(() => this.now().getHours() >= 23);
+
   protected readonly canSnoozeCurrent = computed(() => {
     const reading = this.payload()?.reading;
     return Boolean(
       reading &&
-        reading.reading_date === this.todayIso &&
+        reading.reading_date === this.todayIso() &&
         this.progress.pushEnabled() &&
-        !this.isCurrentReadingDone(),
+        !this.isCurrentReadingDone() &&
+        (this.activeSnooze() !== null || !this.isPastLateCutoff()),
     );
   });
 
@@ -75,14 +87,39 @@ export class TodayPageComponent implements OnInit {
   protected readonly hasCurrentNote = computed(() => this.currentNote().trim().length > 0);
 
   ngOnInit(): void {
+    const tickClock = () => this.now.set(new Date());
+    const intervalId = setInterval(tickClock, 30_000);
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        tickClock();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    this.destroyRef.onDestroy(() => {
+      clearInterval(intervalId);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    });
+
     this.route.queryParamMap
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         switchMap((params) => {
+          tickClock();
           const dateParam = params.get('date');
           const snoozeParam = params.get('snooze');
-          if (snoozeParam === '1' && this.progress.pushEnabled()) {
-            this.snoozeOneHour();
+          if (snoozeParam === '1') {
+            if (
+              this.progress.pushEnabled() &&
+              !this.progress.isRead(this.todayIso()) &&
+              !this.activeSnooze() &&
+              !this.isPastLateCutoff()
+            ) {
+              this.snoozeOneHour();
+            }
             void this.router.navigate([], {
               queryParams: { snooze: null },
               queryParamsHandling: 'merge',
@@ -156,7 +193,8 @@ export class TodayPageComponent implements OnInit {
   }
 
   protected snoozeOneHour(): void {
-    if (this.snoozeBusy()) {
+    this.now.set(new Date());
+    if (this.snoozeBusy() || this.activeSnooze() !== null || this.isPastLateCutoff()) {
       return;
     }
     this.snoozeBusy.set(true);
@@ -165,16 +203,19 @@ export class TodayPageComponent implements OnInit {
       .snoozeReadingReminder(this.progress.deviceId, 1)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
-        catchError(() => {
-          this.snoozeError.set('Nie udało się przesunąć przypomnienia. Spróbuj ponownie.');
+        catchError((err: { error?: { detail?: string } }) => {
+          const detail = typeof err?.error?.detail === 'string' ? err.error.detail : null;
+          this.snoozeError.set(
+            detail || 'Nie udało się przesunąć przypomnienia. Spróbuj ponownie.',
+          );
           return of(null);
         }),
       )
       .subscribe((resp) => {
         this.snoozeBusy.set(false);
         if (resp) {
-          const hh = String(resp.snooze_hour).padStart(2, '0');
-          this.snoozeMessage.set(`Przypomnę Ci jeszcze raz o ${hh}:00 (tylko dziś).`);
+          this.now.set(new Date());
+          this.progress.setSnooze(resp.snooze_date, resp.snooze_hour);
         }
       });
   }

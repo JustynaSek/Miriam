@@ -18,6 +18,7 @@ from miriam_backend.services.push_service import (
     PushSubscriptionUpsert,
     PyWebPushSender,
     ReadStatusUpdate,
+    SnoozeUnavailableError,
     dispatch_due_reminders,
     snooze_reminder,
     update_read_status,
@@ -392,3 +393,26 @@ async def test_pywebpush_sender_sets_nonzero_ttl_and_high_urgency(
     assert captured["ttl"] == DEFAULT_PUSH_TTL_SECONDS
     assert captured["ttl"] > 0
     assert captured["headers"] == {"Urgency": "high"}
+
+
+async def test_snooze_rejects_crossing_midnight_after_23(db_session: AsyncSession) -> None:
+    await upsert_subscription(
+        db_session,
+        device_id="device-late-night",
+        payload=_make_sub("https://push.example/late", morning=9, evening=20, angelus=None),
+    )
+
+    # 22:15 UTC == 23:15 Europe/Warsaw -> +1h would be 00:15 next day -> rejected!
+    late_utc = datetime(2026, 12, 10, 22, 15, tzinfo=UTC)
+    with pytest.raises(SnoozeUnavailableError):
+        await snooze_reminder(
+            db_session,
+            device_id="device-late-night",
+            hours=1,
+            now_utc=late_utc,
+        )
+
+    row = await db_session.get(PushSubscriptionRow, "device-late-night")
+    assert row is not None
+    assert row.snooze_date is None
+    assert row.snooze_hour is None

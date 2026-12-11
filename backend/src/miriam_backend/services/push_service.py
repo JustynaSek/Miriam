@@ -34,6 +34,10 @@ class PushDeliveryError(RuntimeError):
         self.status_code = status_code
 
 
+class SnoozeUnavailableError(ValueError):
+    """Raised when a snooze would cross midnight into the next day."""
+
+
 class PushSender(Protocol):
     """Injectable transport abstraction for Web Push delivery (DI-friendly for tests)."""
 
@@ -316,7 +320,13 @@ async def snooze_reminder(
     except ZoneInfoNotFoundError:
         tz = ZoneInfo("Europe/Warsaw")
 
-    target_local = current_utc.astimezone(tz) + timedelta(hours=hours)
+    local_now = current_utc.astimezone(tz)
+    target_local = local_now + timedelta(hours=hours)
+    if target_local.date() != local_now.date():
+        raise SnoozeUnavailableError(
+            "Nie można ustawić drzemki po godzinie 23:00 (następna godzina wypada już po północy)."
+        )
+
     row.snooze_date = target_local.date()
     row.snooze_hour = target_local.hour
     if row.last_notified_slot == "snooze":
