@@ -147,6 +147,30 @@
 
 .reading-action {
   margin-top: 0.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.snooze-btn {
+  padding: 0.7rem 1rem;
+  font-size: 0.92rem;
+  color: var(--text-secondary);
+}
+
+.snooze-feedback {
+  margin: 0;
+  text-align: center;
+  font-size: 0.86rem;
+  font-weight: 600;
+
+  &--ok {
+    color: var(--success);
+  }
+
+  &--err {
+    color: var(--danger);
+  }
 }
 
 .muted {

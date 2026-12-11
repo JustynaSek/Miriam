@@ -260,6 +260,13 @@ async def test_push_subscription_lifecycle_and_dispatch(api_client: httpx.AsyncC
     assert test_push_resp.status_code == 200
     assert test_push_resp.json() == {"status": "sent"}
 
+    snooze_resp = await api_client.post(
+        f"/api/push/subscriptions/{device_id}/snooze",
+        json={"hours": 1},
+    )
+    assert snooze_resp.status_code == 200
+    assert 0 <= snooze_resp.json()["snooze_hour"] <= 23
+
     delete_resp = await api_client.delete(f"/api/push/subscriptions/{device_id}")
     assert delete_resp.status_code == 204
 

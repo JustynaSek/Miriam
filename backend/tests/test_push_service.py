@@ -12,11 +12,14 @@ from miriam_backend.db.models import PushSubscriptionRow
 from miriam_backend.db.session import create_engine, create_session_factory
 from miriam_backend.models import Bulletin, DailyReading
 from miriam_backend.services.push_service import (
+    DEFAULT_PUSH_TTL_SECONDS,
     PushDeliveryError,
     PushSubscriptionKeys,
     PushSubscriptionUpsert,
+    PyWebPushSender,
     ReadStatusUpdate,
     dispatch_due_reminders,
+    snooze_reminder,
     update_read_status,
     upsert_subscription,
 )
@@ -271,3 +274,121 @@ def test_generate_vapid_keys_are_accepted_by_pywebpush() -> None:
     ).rstrip(b"=").decode("ascii")
 
     assert derived_pub == public_key
+
+
+async def test_rescheduling_hour_same_day_resets_dedup_and_fires_again(
+    db_session: AsyncSession,
+) -> None:
+    await upsert_subscription(
+        db_session,
+        device_id="device-reschedule",
+        payload=_make_sub("https://push.example/resched", morning=11, evening=None, angelus=None),
+    )
+
+    sender = FakePushSender()
+    # 10:01 UTC == 11:01 Europe/Warsaw -> fires morning slot
+    at_11 = datetime(2026, 12, 10, 10, 1, tzinfo=UTC)
+    first = await dispatch_due_reminders(db_session, sender, now_utc=at_11)
+    assert first.sent_count == 1
+
+    # Re-saving SAME hour 11 must still deduplicate
+    await upsert_subscription(
+        db_session,
+        device_id="device-reschedule",
+        payload=_make_sub("https://push.example/resched", morning=11, evening=None, angelus=None),
+    )
+    same_hour = await dispatch_due_reminders(db_session, sender, now_utc=at_11)
+    assert same_hour.sent_count == 0
+
+    # User changes morning hour from 11 -> 12 on the same day -> must fire at 12:01!
+    await upsert_subscription(
+        db_session,
+        device_id="device-reschedule",
+        payload=_make_sub("https://push.example/resched", morning=12, evening=None, angelus=None),
+    )
+    at_12 = datetime(2026, 12, 10, 11, 1, tzinfo=UTC)
+    rescheduled = await dispatch_due_reminders(db_session, sender, now_utc=at_12)
+    assert rescheduled.sent_count == 1
+
+
+async def test_one_time_snooze_fires_once_without_changing_regular_hour(
+    db_session: AsyncSession,
+) -> None:
+    await upsert_subscription(
+        db_session,
+        device_id="device-snooze-1",
+        payload=_make_sub("https://push.example/snooze", morning=11, evening=None, angelus=None),
+    )
+
+    sender = FakePushSender()
+    # 11:01 Warsaw -> regular morning push fires (and includes "Za godzinę" snooze action)
+    at_11 = datetime(2026, 12, 10, 10, 1, tzinfo=UTC)
+    first = await dispatch_due_reminders(db_session, sender, now_utc=at_11)
+    assert first.sent_count == 1
+    assert sender.sent[0][1]["notification"]["actions"] == [
+        {"action": "snooze", "title": "Za godzinę"}
+    ]
+
+    # At 11:10 Warsaw user clicks "Przypomnij za godzinę" -> snoozes to 12:00
+    snooze = await snooze_reminder(
+        db_session,
+        device_id="device-snooze-1",
+        hours=1,
+        now_utc=datetime(2026, 12, 10, 10, 10, tzinfo=UTC),
+    )
+    assert snooze is not None
+    assert snooze.snooze_date == date(2026, 12, 10)
+    assert snooze.snooze_hour == 12
+
+    # 12:01 Warsaw -> snoozed push fires and clears one-time snooze
+    at_12 = datetime(2026, 12, 10, 11, 1, tzinfo=UTC)
+    second = await dispatch_due_reminders(db_session, sender, now_utc=at_12)
+    assert second.sent_count == 1
+
+    row = await db_session.get(PushSubscriptionRow, "device-snooze-1")
+    assert row is not None
+    assert row.morning_hour == 11  # regular schedule preserved!
+    assert row.snooze_date is None
+    assert row.snooze_hour is None
+
+    # User snoozes a second time at 12:05 -> 13:00, then marks read -> 13:01 skips!
+    await snooze_reminder(
+        db_session,
+        device_id="device-snooze-1",
+        hours=1,
+        now_utc=datetime(2026, 12, 10, 11, 5, tzinfo=UTC),
+    )
+    await update_read_status(
+        db_session,
+        device_id="device-snooze-1",
+        update=ReadStatusUpdate(read_date=date(2026, 12, 10), is_read=True),
+    )
+    at_13 = datetime(2026, 12, 10, 12, 1, tzinfo=UTC)
+    third = await dispatch_due_reminders(db_session, sender, now_utc=at_13)
+    assert third.sent_count == 0
+
+
+async def test_pywebpush_sender_sets_nonzero_ttl_and_high_urgency(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    def _fake_webpush(**kwargs: Any) -> None:
+        captured.update(kwargs)
+
+    monkeypatch.setattr("miriam_backend.services.push_service.webpush", _fake_webpush)
+
+    sender = PyWebPushSender(
+        vapid_private_key="fake-private-key",
+        vapid_subject="mailto:test@example.com",
+    )
+    await sender.send(
+        endpoint="https://fcm.googleapis.com/fcm/send/demo",
+        p256dh="p256dh-key",
+        auth="auth-secret",
+        payload={"notification": {"title": "Test"}},
+    )
+
+    assert captured["ttl"] == DEFAULT_PUSH_TTL_SECONDS
+    assert captured["ttl"] > 0
+    assert captured["headers"] == {"Urgency": "high"}
