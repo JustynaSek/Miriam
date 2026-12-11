@@ -67,6 +67,7 @@ export class ProgressPageComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.push.prefetchVapidKey();
     this.api
       .getCurrentBulletin()
       .pipe(

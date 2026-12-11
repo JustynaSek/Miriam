@@ -5,16 +5,64 @@ import { firstValueFrom } from 'rxjs';
 import { ApiService } from './api.service';
 import { ReadingProgressService } from './reading-progress.service';
 
+function detectIosDevice(): boolean {
+  if (typeof navigator === 'undefined') {
+    return false;
+  }
+  const ua = navigator.userAgent || '';
+  if (/iPad|iPhone|iPod/i.test(ua)) {
+    return true;
+  }
+  // iPadOS 13+ reports Macintosh in userAgent but exposes touch points
+  return /Macintosh/i.test(ua) && navigator.maxTouchPoints > 1;
+}
+
+function detectStandalonePwa(): boolean {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+  const nav = navigator as Navigator & { standalone?: boolean };
+  return (
+    nav.standalone === true ||
+    window.matchMedia?.('(display-mode: standalone)').matches === true
+  );
+}
+
 @Injectable({ providedIn: 'root' })
 export class PushNotificationsService {
   private readonly swPush = inject(SwPush);
   private readonly api = inject(ApiService);
   private readonly progress = inject(ReadingProgressService);
 
-  readonly isSupported = this.swPush.isEnabled;
+  readonly isIos = detectIosDevice();
+  readonly isStandalone = detectStandalonePwa();
+  readonly requiresIosHomeScreenInstall = this.isIos && !this.isStandalone;
+  readonly isSupported =
+    this.swPush.isEnabled &&
+    !this.requiresIosHomeScreenInstall &&
+    typeof Notification !== 'undefined';
+
   readonly busy = signal(false);
   readonly statusMessage = signal<string | null>(null);
   readonly errorMessage = signal<string | null>(null);
+
+  private cachedVapidPublicKey: string | null = null;
+  private vapidKeyRequest: Promise<string> | null = null;
+
+  prefetchVapidKey(): void {
+    if (!this.isSupported || this.cachedVapidPublicKey || this.vapidKeyRequest) {
+      return;
+    }
+    this.vapidKeyRequest = firstValueFrom(this.api.getVapidPublicKey())
+      .then(({ public_key }) => {
+        this.cachedVapidPublicKey = public_key;
+        return public_key;
+      })
+      .catch(() => {
+        this.vapidKeyRequest = null;
+        return '';
+      });
+  }
 
   async enableOrUpdate(
     morningHour: number | null,
@@ -24,6 +72,13 @@ export class PushNotificationsService {
     this.errorMessage.set(null);
     this.statusMessage.set(null);
 
+    if (this.requiresIosHomeScreenInstall) {
+      this.errorMessage.set(
+        'Na iPhonie powiadomienia działają dopiero po zainstalowaniu aplikacji: otwórz stronę w Safari, kliknij „Udostępnij” → „Do ekranu początkowego” i uruchom aplikację z nowej ikony.',
+      );
+      return;
+    }
+
     if (!this.isSupported) {
       this.errorMessage.set(
         'Powiadomienia Web Push działają w wersji produkcyjnej PWA (po zainstalowaniu przez HTTPS).',
@@ -31,13 +86,31 @@ export class PushNotificationsService {
       return;
     }
 
+    if (Notification.permission === 'denied') {
+      this.errorMessage.set(
+        'Powiadomienia są zablokowane dla tej aplikacji. Włącz je w ustawieniach telefonu lub przeglądarki.',
+      );
+      return;
+    }
+
     this.busy.set(true);
     try {
+      // Request permission immediately inside the click gesture (required by iOS Safari)
+      if (Notification.permission === 'default') {
+        const permission = await Notification.requestPermission();
+        if (permission !== 'granted') {
+          this.errorMessage.set(
+            'Nie udzielono zgody na powiadomienia. Możesz to zmienić w ustawieniach telefonu.',
+          );
+          return;
+        }
+      }
+
       let subscription = await firstValueFrom(this.swPush.subscription);
       if (!subscription) {
-        const { public_key } = await firstValueFrom(this.api.getVapidPublicKey());
+        const publicKey = await this.getVapidPublicKey();
         subscription = await this.swPush.requestSubscription({
-          serverPublicKey: public_key,
+          serverPublicKey: publicKey,
         });
       }
 
@@ -99,5 +172,20 @@ export class PushNotificationsService {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  private async getVapidPublicKey(): Promise<string> {
+    if (this.cachedVapidPublicKey) {
+      return this.cachedVapidPublicKey;
+    }
+    if (this.vapidKeyRequest) {
+      const prefetched = await this.vapidKeyRequest;
+      if (prefetched) {
+        return prefetched;
+      }
+    }
+    const { public_key } = await firstValueFrom(this.api.getVapidPublicKey());
+    this.cachedVapidPublicKey = public_key;
+    return public_key;
   }
 }
