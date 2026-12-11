@@ -2,7 +2,7 @@ import { computed, effect, inject, Injectable, signal } from '@angular/core';
 import { catchError, EMPTY } from 'rxjs';
 
 import { ApiService } from './api.service';
-import { FontSizeScale, ThemeMode } from './models';
+import { FontSizeScale, ThemeMode, todayLocalIsoDate } from './models';
 
 const STORAGE_KEYS = {
   readDates: 'miriam.readDates.v1',
@@ -12,9 +12,15 @@ const STORAGE_KEYS = {
   fontSize: 'miriam.fontSize.v1',
   deviceId: 'miriam.deviceId.v1',
   pushPrefs: 'miriam.pushPrefs.v1',
+  snooze: 'miriam.snooze.v1',
 } as const;
 
 const FONT_SCALES: readonly FontSizeScale[] = ['sm', 'md', 'lg', 'xl'];
+
+export interface StoredSnooze {
+  date: string;
+  hour: number;
+}
 
 interface StoredPushPrefs {
   enabled: boolean;
@@ -56,6 +62,9 @@ export class ReadingProgressService {
   readonly morningHour = signal<number | null>(this.initialPush.morningHour);
   readonly eveningHour = signal<number | null>(this.initialPush.eveningHour);
   readonly angelusHour = signal<number | null>(this.initialPush.angelusHour);
+
+  private readonly _activeSnooze = signal<StoredSnooze | null>(this.loadSnooze());
+  readonly activeSnooze = this._activeSnooze.asReadonly();
 
   constructor() {
     effect(() => {
@@ -105,6 +114,10 @@ export class ReadingProgressService {
     const sorted = Array.from(current).sort();
     this._readDates.set(sorted);
     this.safeSetItem(STORAGE_KEYS.readDates, JSON.stringify(sorted));
+
+    if (isRead && this._activeSnooze()?.date === dateIso) {
+      this.clearSnooze();
+    }
 
     if (this.pushEnabled()) {
       this.api
@@ -190,6 +203,40 @@ export class ReadingProgressService {
     this.morningHour.set(morningHour);
     this.eveningHour.set(eveningHour);
     this.angelusHour.set(angelusHour);
+    if (!enabled) {
+      this.clearSnooze();
+    }
+  }
+
+  setSnooze(dateIso: string, hour: number): void {
+    const snooze: StoredSnooze = { date: dateIso, hour };
+    this._activeSnooze.set(snooze);
+    this.safeSetItem(STORAGE_KEYS.snooze, JSON.stringify(snooze));
+  }
+
+  clearSnooze(): void {
+    this._activeSnooze.set(null);
+    this.safeRemoveItem(STORAGE_KEYS.snooze);
+  }
+
+  /**
+   * Return the stored snooze only if it is still pending for `dateIso` at `now`.
+   * Automatically expires once the snoozed hour starts (HH:01, right after hourly dispatch).
+   */
+  getActiveSnoozeForDate(dateIso: string, now: Date = new Date()): StoredSnooze | null {
+    const snooze = this._activeSnooze();
+    if (!snooze || snooze.date !== dateIso) {
+      return null;
+    }
+    if (todayLocalIsoDate(now) !== dateIso) {
+      return null;
+    }
+    const h = now.getHours();
+    const m = now.getMinutes();
+    if (h > snooze.hour || (h === snooze.hour && m >= 1)) {
+      return null;
+    }
+    return snooze;
   }
 
   private loadDateList(key: string): string[] {
@@ -285,6 +332,27 @@ export class ReadingProgressService {
     return generated;
   }
 
+  private loadSnooze(): StoredSnooze | null {
+    const raw = this.safeGetItem(STORAGE_KEYS.snooze);
+    if (!raw) {
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(raw) as Partial<StoredSnooze>;
+      if (
+        typeof parsed.date === 'string' &&
+        typeof parsed.hour === 'number' &&
+        parsed.hour >= 0 &&
+        parsed.hour <= 23
+      ) {
+        return { date: parsed.date, hour: parsed.hour };
+      }
+    } catch {
+      // Ignore malformed storage values
+    }
+    return null;
+  }
+
   private safeGetItem(key: string): string | null {
     try {
       return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
@@ -300,6 +368,16 @@ export class ReadingProgressService {
       }
     } catch {
       // Storage quota or private mode
+    }
+  }
+
+  private safeRemoveItem(key: string): void {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(key);
+      }
+    } catch {
+      // Ignore storage access errors
     }
   }
 }

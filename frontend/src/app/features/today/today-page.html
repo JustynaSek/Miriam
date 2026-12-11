@@ -95,16 +95,20 @@
           <button
             type="button"
             class="btn btn--full snooze-btn"
-            [disabled]="snoozeBusy()"
+            [class.snooze-btn--scheduled]="activeSnooze() !== null"
+            [disabled]="snoozeBusy() || activeSnooze() !== null"
             (click)="snoozeOneHour()"
           >
-            Przypomnij za godzinę
+            @if (activeSnoozeLabel(); as snoozeHour) {
+              ✓ Przypomnienie ustawione na {{ snoozeHour }}
+            } @else if (snoozeBusy()) {
+              Ustawiam przypomnienie…
+            } @else {
+              Przypomnij za godzinę
+            }
           </button>
         }
 
-        @if (snoozeMessage(); as msg) {
-          <p class="snooze-feedback snooze-feedback--ok" role="status">{{ msg }}</p>
-        }
         @if (snoozeError(); as err) {
           <p class="snooze-feedback snooze-feedback--err" role="alert">{{ err }}</p>
         }

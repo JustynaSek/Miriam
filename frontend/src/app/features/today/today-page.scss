@@ -156,6 +156,13 @@
   padding: 0.7rem 1rem;
   font-size: 0.92rem;
   color: var(--text-secondary);
+
+  &--scheduled:disabled {
+    opacity: 0.85;
+    background: var(--bg-success-soft);
+    border-color: var(--success);
+    color: var(--success);
+  }
 }
 
 .snooze-feedback {

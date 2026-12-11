@@ -37,6 +37,7 @@ from miriam_backend.services.push_service import (
     ReadStatusUpdate,
     SnoozeRequest,
     SnoozeResponse,
+    SnoozeUnavailableError,
     delete_subscription,
     dispatch_due_reminders,
     send_test_notification,
@@ -218,7 +219,13 @@ async def post_snooze_reminder(
 ) -> SnoozeResponse:
     """Schedule a one-time reading reminder N hours later without changing regular hours."""
     req = payload or SnoozeRequest()
-    result = await snooze_reminder(session, device_id=device_id, hours=req.hours)
+    try:
+        result = await snooze_reminder(session, device_id=device_id, hours=req.hours)
+    except SnoozeUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
     if result is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

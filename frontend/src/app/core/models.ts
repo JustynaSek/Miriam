@@ -159,8 +159,7 @@ export function formatPolishShortDate(isoDate: string): string {
   return PL_SHORT_DATE_FORMATTER.format(new Date(year, month - 1, day));
 }
 
-export function todayLocalIsoDate(): string {
-  const now = new Date();
+export function todayLocalIsoDate(now: Date = new Date()): string {
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');

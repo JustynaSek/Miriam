@@ -103,4 +103,48 @@ describe('ReadingProgressService', () => {
     expect(service.hasNote('2026-12-10')).toBeFalse();
     expect(service.getNote('2026-12-10')).toBe('');
   });
+
+  it('tracks active snooze until HH:01 and clears it on read or push disable', () => {
+    service.setPushState(true, 9, 20, 12);
+    service.setSnooze('2026-12-11', 12);
+
+    // Active before 12:01 (e.g. 11:05 and 12:00)
+    expect(service.getActiveSnoozeForDate('2026-12-11', new Date(2026, 11, 11, 11, 5))).toEqual({
+      date: '2026-12-11',
+      hour: 12,
+    });
+    expect(service.getActiveSnoozeForDate('2026-12-11', new Date(2026, 11, 11, 12, 0))).toEqual({
+      date: '2026-12-11',
+      hour: 12,
+    });
+
+    // Expires once 12:01 arrives so user can snooze again for 13:00
+    expect(service.getActiveSnoozeForDate('2026-12-11', new Date(2026, 11, 11, 12, 1))).toBeNull();
+    // Different date returns null
+    expect(service.getActiveSnoozeForDate('2026-12-12', new Date(2026, 11, 12, 10, 0))).toBeNull();
+
+    // Marking today as read clears stored snooze
+    service.setRead('2026-12-11', true);
+    const req = httpMock.expectOne(
+      `/api/push/subscriptions/${encodeURIComponent(service.deviceId)}/read-status`,
+    );
+    req.flush({
+      device_id: service.deviceId,
+      morning_hour: 9,
+      evening_hour: 20,
+      angelus_hour: 12,
+      timezone: 'Europe/Warsaw',
+      last_read_date: '2026-12-11',
+      last_angelus_date: null,
+      is_active: true,
+    });
+    expect(service.activeSnooze()).toBeNull();
+    expect(localStorage.getItem('miriam.snooze.v1')).toBeNull();
+
+    // Disabling push also clears snooze
+    service.setSnooze('2026-12-11', 14);
+    expect(service.activeSnooze()).not.toBeNull();
+    service.setPushState(false, 9, 20, 12);
+    expect(service.activeSnooze()).toBeNull();
+  });
 });
