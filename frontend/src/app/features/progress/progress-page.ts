@@ -2,7 +2,7 @@ import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angula
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { catchError, of } from 'rxjs';
+import { catchError, debounceTime, from, of, Subject, switchMap } from 'rxjs';
 
 import { ApiService } from '../../core/api.service';
 import {
@@ -36,6 +36,12 @@ export class ProgressPageComponent implements OnInit {
   protected selectedEvening: number | null = this.progress.eveningHour();
   protected selectedAngelus: number | null = this.progress.angelusHour();
 
+  private readonly autosave$ = new Subject<{
+    morning: number | null;
+    evening: number | null;
+    angelus: number | null;
+  }>();
+
   protected hasDuplicateHours(): boolean {
     return (
       this.selectedMorning !== null &&
@@ -68,6 +74,17 @@ export class ProgressPageComponent implements OnInit {
 
   ngOnInit(): void {
     this.push.prefetchVapidKey();
+
+    this.autosave$
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        debounceTime(350),
+        switchMap(({ morning, evening, angelus }) =>
+          from(this.push.updateHours(morning, evening, angelus)),
+        ),
+      )
+      .subscribe();
+
     this.api
       .getCurrentBulletin()
       .pipe(
@@ -92,8 +109,34 @@ export class ProgressPageComponent implements OnInit {
     return `${hour.toString().padStart(2, '0')}:00`;
   }
 
-  protected async savePushSettings(): Promise<void> {
+  protected onHoursChange(): void {
+    if (!this.progress.pushEnabled()) {
+      return;
+    }
+    if (this.hasDuplicateHours() || !this.hasAnyReminderSelected()) {
+      this.push.clearFeedback();
+      return;
+    }
+    this.autosave$.next({
+      morning: this.selectedMorning,
+      evening: this.selectedEvening,
+      angelus: this.selectedAngelus,
+    });
+  }
+
+  protected async enablePush(): Promise<void> {
     await this.push.enableOrUpdate(
+      this.selectedMorning,
+      this.selectedEvening,
+      this.selectedAngelus,
+    );
+  }
+
+  protected async retryAutosave(): Promise<void> {
+    if (this.hasDuplicateHours() || !this.hasAnyReminderSelected()) {
+      return;
+    }
+    await this.push.updateHours(
       this.selectedMorning,
       this.selectedEvening,
       this.selectedAngelus,

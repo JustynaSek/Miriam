@@ -67,18 +67,46 @@
 </section>
 
 <section class="section">
-  <h2 class="section-title">Przypomnienia (Web Push)</h2>
+  <div class="section-header">
+    <h2 class="section-title">Przypomnienia (Web Push)</h2>
+    @if (progress.pushEnabled()) {
+      <span
+        class="autosave-pill"
+        [class.autosave-pill--saving]="push.saveState() === 'saving'"
+        [class.autosave-pill--saved]="push.saveState() === 'saved'"
+        [class.autosave-pill--error]="push.saveState() === 'error'"
+        role="status"
+      >
+        @if (push.saveState() === 'saving') {
+          Zapisywanie…
+        } @else if (push.saveState() === 'saved') {
+          ✓ Zapisano
+        } @else if (push.saveState() === 'error') {
+          Błąd zapisu
+        } @else {
+          Autozapis włączony
+        }
+      </span>
+    }
+  </div>
 
   <div class="card push-card">
     <p class="muted">
       Bez zakładania konta i bez maila. Wybierz dowolną godzinę w ciągu dnia — przypomnienie
       <strong>nie przyjdzie</strong>, jeśli dzisiejszy wpis jest już oznaczony jako przeczytany.
+      @if (progress.pushEnabled()) {
+        Zmiany godzin zapisują się automatycznie.
+      }
     </p>
 
     <div class="form-grid">
       <label class="field">
         <span>Główne przypomnienie o biuletynie</span>
-        <select [(ngModel)]="selectedMorning" [disabled]="push.busy()">
+        <select
+          [(ngModel)]="selectedMorning"
+          (ngModelChange)="onHoursChange()"
+          [disabled]="push.busy()"
+        >
           <option [ngValue]="null">Wyłączone</option>
           @for (h of allHours; track h) {
             <option [ngValue]="h">{{ formatHour(h) }}</option>
@@ -88,7 +116,11 @@
 
       <label class="field">
         <span>Drugie przypomnienie o biuletynie (opcjonalne)</span>
-        <select [(ngModel)]="selectedEvening" [disabled]="push.busy()">
+        <select
+          [(ngModel)]="selectedEvening"
+          (ngModelChange)="onHoursChange()"
+          [disabled]="push.busy()"
+        >
           <option [ngValue]="null">Wyłączone</option>
           @for (h of allHours; track h) {
             <option [ngValue]="h">{{ formatHour(h) }}</option>
@@ -98,7 +130,11 @@
 
       <label class="field">
         <span>Modlitwa „Anioł Pański” (codziennie)</span>
-        <select [(ngModel)]="selectedAngelus" [disabled]="push.busy()">
+        <select
+          [(ngModel)]="selectedAngelus"
+          (ngModelChange)="onHoursChange()"
+          [disabled]="push.busy()"
+        >
           <option [ngValue]="null">Wyłączone</option>
           @for (h of allHours; track h) {
             <option [ngValue]="h">{{ formatHour(h) }}</option>
@@ -111,26 +147,36 @@
       <p class="feedback feedback--err" role="alert">
         Wybierz dwie różne godziny dla biuletynu albo wyłącz drugie przypomnienie.
       </p>
+    } @else if (progress.pushEnabled() && !hasAnyReminderSelected()) {
+      <p class="feedback feedback--warn" role="status">
+        Wybierz przynajmniej jedną godzinę albo kliknij „Wyłącz przypomnienia”.
+      </p>
     }
 
     <div class="push-actions">
-      <button
-        type="button"
-        class="btn btn--primary"
-        [disabled]="push.busy() || hasDuplicateHours() || !hasAnyReminderSelected()"
-        (click)="savePushSettings()"
-      >
-        @if (progress.pushEnabled()) {
-          Zapisz godziny
-        } @else {
+      @if (!progress.pushEnabled()) {
+        <button
+          type="button"
+          class="btn btn--primary"
+          [disabled]="push.busy() || hasDuplicateHours() || !hasAnyReminderSelected()"
+          (click)="enablePush()"
+        >
           Włącz przypomnienia
-        }
-      </button>
-
-      @if (progress.pushEnabled()) {
-        <button type="button" class="btn" [disabled]="push.busy()" (click)="disablePush()">
-          Wyłącz
         </button>
+      } @else {
+        <button type="button" class="btn" [disabled]="push.busy()" (click)="disablePush()">
+          Wyłącz przypomnienia
+        </button>
+        @if (push.saveState() === 'error') {
+          <button
+            type="button"
+            class="btn btn--primary"
+            [disabled]="hasDuplicateHours() || !hasAnyReminderSelected()"
+            (click)="retryAutosave()"
+          >
+            Spróbuj ponownie
+          </button>
+        }
       }
     </div>
 
