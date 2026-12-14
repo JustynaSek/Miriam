@@ -30,7 +30,7 @@ function detectStandalonePwa(): boolean {
 
 @Injectable({ providedIn: 'root' })
 export class PushNotificationsService {
-  private readonly swPush = inject(SwPush);
+  private readonly swPush = inject(SwPush, { optional: true });
   private readonly api = inject(ApiService);
   private readonly progress = inject(ReadingProgressService);
 
@@ -38,7 +38,7 @@ export class PushNotificationsService {
   readonly isStandalone = detectStandalonePwa();
   readonly requiresIosHomeScreenInstall = this.isIos && !this.isStandalone;
   readonly isSupported =
-    this.swPush.isEnabled &&
+    Boolean(this.swPush?.isEnabled) &&
     !this.requiresIosHomeScreenInstall &&
     typeof Notification !== 'undefined';
 
@@ -50,6 +50,69 @@ export class PushNotificationsService {
   private cachedVapidPublicKey: string | null = null;
   private vapidKeyRequest: Promise<string> | null = null;
   private saveSeq = 0;
+  private startupSyncStarted = false;
+  private lastSyncedFingerprint: string | null = null;
+
+  /**
+   * Silently verify and refresh the browser's PushSubscription on app startup (and on
+   * browser subscription rotation) so SW updates never leave the backend with a stale token.
+   */
+  initAutoSync(): void {
+    if (this.startupSyncStarted || !this.isSupported || !this.swPush) {
+      return;
+    }
+    this.startupSyncStarted = true;
+
+    this.swPush.subscription.subscribe((sub) => {
+      if (!this.progress.pushEnabled() || Notification.permission !== 'granted') {
+        return;
+      }
+      void this.syncSubscriptionIfNeeded(sub);
+    });
+  }
+
+  private async syncSubscriptionIfNeeded(currentSub: PushSubscription | null): Promise<void> {
+    if (!this.swPush) {
+      return;
+    }
+    try {
+      let subscription = currentSub;
+      if (!subscription) {
+        const publicKey = await this.getVapidPublicKey();
+        subscription = await this.swPush.requestSubscription({
+          serverPublicKey: publicKey,
+        });
+      }
+
+      const json = subscription.toJSON();
+      const endpoint = json.endpoint;
+      const p256dh = json.keys?.['p256dh'];
+      const auth = json.keys?.['auth'];
+      if (!endpoint || !p256dh || !auth) {
+        return;
+      }
+
+      const fingerprint = `${endpoint}|${p256dh}|${auth}`;
+      if (fingerprint === this.lastSyncedFingerprint) {
+        return;
+      }
+
+      const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Warsaw';
+      await firstValueFrom(
+        this.api.upsertPushSubscription(this.progress.deviceId, {
+          endpoint,
+          keys: { p256dh, auth },
+          morning_hour: this.progress.morningHour(),
+          evening_hour: this.progress.eveningHour(),
+          angelus_hour: this.progress.angelusHour(),
+          timezone,
+        }),
+      );
+      this.lastSyncedFingerprint = fingerprint;
+    } catch {
+      // Offline or transient failure: keep local prefs untouched and retry on next launch
+    }
+  }
 
   clearFeedback(): void {
     this.errorMessage.set(null);
@@ -116,6 +179,9 @@ export class PushNotificationsService {
         }
       }
 
+      if (!this.swPush) {
+        return;
+      }
       let subscription = await firstValueFrom(this.swPush.subscription);
       if (!subscription) {
         const publicKey = await this.getVapidPublicKey();
@@ -145,6 +211,7 @@ export class PushNotificationsService {
         }),
       );
 
+      this.lastSyncedFingerprint = `${endpoint}|${p256dh}|${auth}`;
       this.progress.setPushState(true, morningHour, eveningHour, angelusHour);
       this.saveState.set('saved');
       this.statusMessage.set('Przypomnienia zostały włączone.');
@@ -169,7 +236,7 @@ export class PushNotificationsService {
     eveningHour: number | null,
     angelusHour: number | null,
   ): Promise<boolean> {
-    if (!this.isSupported || !this.progress.pushEnabled()) {
+    if (!this.isSupported || !this.swPush || !this.progress.pushEnabled()) {
       return false;
     }
 
@@ -209,6 +276,7 @@ export class PushNotificationsService {
       );
 
       if (seq === this.saveSeq) {
+        this.lastSyncedFingerprint = `${endpoint}|${p256dh}|${auth}`;
         this.progress.setPushState(true, morningHour, eveningHour, angelusHour);
         this.saveState.set('saved');
       }
@@ -228,6 +296,7 @@ export class PushNotificationsService {
 
   async disable(): Promise<void> {
     this.saveSeq++;
+    this.lastSyncedFingerprint = null;
     this.errorMessage.set(null);
     this.statusMessage.set(null);
     this.saveState.set('idle');
@@ -237,7 +306,7 @@ export class PushNotificationsService {
       await firstValueFrom(this.api.deletePushSubscription(this.progress.deviceId)).catch(() => {
         // Subscription might already be absent on the server
       });
-      if (this.isSupported) {
+      if (this.isSupported && this.swPush) {
         await this.swPush.unsubscribe().catch(() => {
           // Ignore if already unsubscribed locally
         });

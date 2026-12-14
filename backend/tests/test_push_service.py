@@ -329,6 +329,9 @@ async def test_one_time_snooze_fires_once_without_changing_regular_hour(
     assert sender.sent[0][1]["notification"]["actions"] == [
         {"action": "snooze", "title": "Za godzinę"}
     ]
+    assert sender.sent[0][1]["notification"]["renotify"] is True
+    assert sender.sent[0][1]["notification"]["icon"] == "/icons/icon-192x192.png"
+    assert sender.sent[0][1]["notification"]["tag"].endswith("-morning")
 
     # At 11:10 Warsaw user clicks "Przypomnij za godzinę" -> snoozes to 12:00
     snooze = await snooze_reminder(
