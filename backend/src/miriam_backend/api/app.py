@@ -1,5 +1,6 @@
 """FastAPI application factory and ASGI entrypoint."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -47,8 +48,20 @@ def _mount_spa_static(app: FastAPI, static_dir: str) -> None:
         return FileResponse(target, headers=headers)
 
 
+def _configure_app_logging() -> None:
+    """Ensure `miriam_backend.*` INFO logs appear alongside Uvicorn logs in production."""
+    app_logger = logging.getLogger("miriam_backend")
+    app_logger.setLevel(logging.INFO)
+    if not app_logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s - %(message)s"))
+        app_logger.addHandler(handler)
+        app_logger.propagate = False
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Build and configure the FastAPI application instance."""
+    _configure_app_logging()
     resolved_settings = settings or get_settings()
 
     @asynccontextmanager

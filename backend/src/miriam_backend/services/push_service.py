@@ -5,6 +5,7 @@ import json
 import logging
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal, Protocol
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -74,9 +75,9 @@ class PyWebPushSender:
         vapid_claims = {"sub": self._vapid_subject}
         serialized = json.dumps(payload, ensure_ascii=False)
 
-        def _send_sync() -> None:
+        def _send_sync() -> int | None:
             try:
-                webpush(
+                response = webpush(
                     subscription_info=subscription_info,
                     data=serialized,
                     vapid_private_key=self._vapid_private_key,
@@ -88,8 +89,14 @@ class PyWebPushSender:
             except WebPushException as exc:
                 status_code = exc.response.status_code if exc.response is not None else None
                 raise PushDeliveryError(str(exc), status_code=status_code) from exc
+            return getattr(response, "status_code", None)
 
-        await asyncio.to_thread(_send_sync)
+        status_code = await asyncio.to_thread(_send_sync)
+        logger.info(
+            "Web Push delivered to push_host=%s status=%s",
+            urlparse(endpoint).netloc or "unknown",
+            status_code,
+        )
 
 
 class PushSubscriptionKeys(BaseModel):
@@ -376,7 +383,10 @@ def _build_ngsw_notification_payload(
         "notification": {
             "title": title,
             "body": body,
-            "tag": f"miriam-reading-{reading.reading_date.isoformat()}",
+            "icon": "/icons/icon-192x192.png",
+            "badge": "/icons/icon-96x96.png",
+            "tag": f"miriam-reading-{reading.reading_date.isoformat()}-{slot}",
+            "renotify": True,
             "actions": [{"action": "snooze", "title": "Za godzinę"}],
             "data": {
                 "date": reading.reading_date.isoformat(),
@@ -406,11 +416,15 @@ def _build_angelus_notification_payload(
         if is_snooze
         else "Chwila modlitwy w intencji wspólnoty — kliknij, aby otworzyć treść."
     )
+    suffix = "snooze" if is_snooze else "daily"
     return {
         "notification": {
             "title": "Anioł Pański za Wspólnotę Miriam",
             "body": body,
-            "tag": f"miriam-angelus-{local_date.isoformat()}",
+            "icon": "/icons/icon-192x192.png",
+            "badge": "/icons/icon-96x96.png",
+            "tag": f"miriam-angelus-{local_date.isoformat()}-{suffix}",
+            "renotify": True,
             "actions": [{"action": "snooze", "title": "Za godzinę"}],
             "data": {
                 "date": local_date.isoformat(),
@@ -618,7 +632,10 @@ async def send_test_notification(
         "notification": {
             "title": "Biuletyn Miriam — test powiadomień",
             "body": "Powiadomienia działają poprawnie! Kliknij, aby otworzyć aplikację.",
+            "icon": "/icons/icon-192x192.png",
+            "badge": "/icons/icon-96x96.png",
             "tag": "miriam-test-notification",
+            "renotify": True,
             "data": {
                 "kind": "test",
                 "onActionClick": {
