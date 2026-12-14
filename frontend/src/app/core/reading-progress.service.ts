@@ -13,6 +13,7 @@ const STORAGE_KEYS = {
   deviceId: 'miriam.deviceId.v1',
   pushPrefs: 'miriam.pushPrefs.v1',
   snooze: 'miriam.snooze.v1',
+  angelusSnooze: 'miriam.angelusSnooze.v1',
 } as const;
 
 const FONT_SCALES: readonly FontSizeScale[] = ['sm', 'md', 'lg', 'xl'];
@@ -63,8 +64,13 @@ export class ReadingProgressService {
   readonly eveningHour = signal<number | null>(this.initialPush.eveningHour);
   readonly angelusHour = signal<number | null>(this.initialPush.angelusHour);
 
-  private readonly _activeSnooze = signal<StoredSnooze | null>(this.loadSnooze());
+  private readonly _activeSnooze = signal<StoredSnooze | null>(this.loadSnooze(STORAGE_KEYS.snooze));
   readonly activeSnooze = this._activeSnooze.asReadonly();
+
+  private readonly _activeAngelusSnooze = signal<StoredSnooze | null>(
+    this.loadSnooze(STORAGE_KEYS.angelusSnooze),
+  );
+  readonly activeAngelusSnooze = this._activeAngelusSnooze.asReadonly();
 
   constructor() {
     effect(() => {
@@ -148,6 +154,10 @@ export class ReadingProgressService {
     this._angelusDates.set(sorted);
     this.safeSetItem(STORAGE_KEYS.angelusDates, JSON.stringify(sorted));
 
+    if (isDone && this._activeAngelusSnooze()?.date === dateIso) {
+      this.clearAngelusSnooze();
+    }
+
     if (this.pushEnabled()) {
       this.api
         .updateReadStatus(this.deviceId, dateIso, isDone, 'angelus')
@@ -205,6 +215,7 @@ export class ReadingProgressService {
     this.angelusHour.set(angelusHour);
     if (!enabled) {
       this.clearSnooze();
+      this.clearAngelusSnooze();
     }
   }
 
@@ -219,12 +230,34 @@ export class ReadingProgressService {
     this.safeRemoveItem(STORAGE_KEYS.snooze);
   }
 
+  setAngelusSnooze(dateIso: string, hour: number): void {
+    const snooze: StoredSnooze = { date: dateIso, hour };
+    this._activeAngelusSnooze.set(snooze);
+    this.safeSetItem(STORAGE_KEYS.angelusSnooze, JSON.stringify(snooze));
+  }
+
+  clearAngelusSnooze(): void {
+    this._activeAngelusSnooze.set(null);
+    this.safeRemoveItem(STORAGE_KEYS.angelusSnooze);
+  }
+
   /**
    * Return the stored snooze only if it is still pending for `dateIso` at `now`.
    * Automatically expires once the snoozed hour starts (HH:01, right after hourly dispatch).
    */
   getActiveSnoozeForDate(dateIso: string, now: Date = new Date()): StoredSnooze | null {
-    const snooze = this._activeSnooze();
+    return this.evaluateActiveSnooze(this._activeSnooze(), dateIso, now);
+  }
+
+  getActiveAngelusSnoozeForDate(dateIso: string, now: Date = new Date()): StoredSnooze | null {
+    return this.evaluateActiveSnooze(this._activeAngelusSnooze(), dateIso, now);
+  }
+
+  private evaluateActiveSnooze(
+    snooze: StoredSnooze | null,
+    dateIso: string,
+    now: Date,
+  ): StoredSnooze | null {
     if (!snooze || snooze.date !== dateIso) {
       return null;
     }
@@ -332,8 +365,8 @@ export class ReadingProgressService {
     return generated;
   }
 
-  private loadSnooze(): StoredSnooze | null {
-    const raw = this.safeGetItem(STORAGE_KEYS.snooze);
+  private loadSnooze(storageKey: string): StoredSnooze | null {
+    const raw = this.safeGetItem(storageKey);
     if (!raw) {
       return null;
     }

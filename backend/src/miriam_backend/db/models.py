@@ -112,6 +112,8 @@ class PushSubscriptionRow(Base):
     last_angelus_notified_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     snooze_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     snooze_hour: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    angelus_snooze_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    angelus_snooze_hour: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(

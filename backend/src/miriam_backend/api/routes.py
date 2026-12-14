@@ -220,7 +220,12 @@ async def post_snooze_reminder(
     """Schedule a one-time reading reminder N hours later without changing regular hours."""
     req = payload or SnoozeRequest()
     try:
-        result = await snooze_reminder(session, device_id=device_id, hours=req.hours)
+        result = await snooze_reminder(
+            session,
+            device_id=device_id,
+            hours=req.hours,
+            kind=req.kind,
+        )
     except SnoozeUnavailableError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
