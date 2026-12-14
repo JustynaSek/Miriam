@@ -137,15 +137,18 @@ class PushSubscriptionInfo(BaseModel):
     last_angelus_date: date | None
     snooze_date: date | None = None
     snooze_hour: int | None = None
+    angelus_snooze_date: date | None = None
+    angelus_snooze_hour: int | None = None
     is_active: bool
 
 
 class SnoozeRequest(BaseModel):
-    """Request payload for a one-time reading reminder snooze."""
+    """Request payload for a one-time reading or Angelus reminder snooze."""
 
     model_config = ConfigDict(frozen=True)
 
     hours: int = Field(default=1, ge=1, le=6)
+    kind: ReadStatusKind = "reading"
 
 
 class SnoozeResponse(BaseModel):
@@ -155,6 +158,7 @@ class SnoozeResponse(BaseModel):
 
     snooze_date: date
     snooze_hour: int
+    kind: ReadStatusKind = "reading"
 
 
 class ReadStatusUpdate(BaseModel):
@@ -192,6 +196,8 @@ def _row_to_info(row: PushSubscriptionRow) -> PushSubscriptionInfo:
         last_angelus_date=row.last_angelus_date,
         snooze_date=row.snooze_date,
         snooze_hour=row.snooze_hour,
+        angelus_snooze_date=row.angelus_snooze_date,
+        angelus_snooze_hour=row.angelus_snooze_hour,
         is_active=row.is_active,
     )
 
@@ -282,6 +288,9 @@ async def update_read_status(
         if update.is_read:
             if row.last_angelus_date is None or update.read_date >= row.last_angelus_date:
                 row.last_angelus_date = update.read_date
+            if row.angelus_snooze_date == update.read_date:
+                row.angelus_snooze_date = None
+                row.angelus_snooze_hour = None
         elif row.last_angelus_date == update.read_date:
             row.last_angelus_date = None
     else:
@@ -304,9 +313,10 @@ async def snooze_reminder(
     *,
     device_id: str,
     hours: int = 1,
+    kind: ReadStatusKind = "reading",
     now_utc: datetime | None = None,
 ) -> SnoozeResponse | None:
-    """Schedule a one-time reading reminder `hours` from now without altering regular hours."""
+    """Schedule a one-time reading or Angelus reminder `hours` later."""
     row = await session.get(PushSubscriptionRow, device_id)
     if row is None or not row.is_active:
         return None
@@ -327,15 +337,23 @@ async def snooze_reminder(
             "Nie można ustawić drzemki po godzinie 23:00 (następna godzina wypada już po północy)."
         )
 
-    row.snooze_date = target_local.date()
-    row.snooze_hour = target_local.hour
-    if row.last_notified_slot == "snooze":
-        row.last_notified_date = None
-        row.last_notified_slot = None
+    if kind == "angelus":
+        row.angelus_snooze_date = target_local.date()
+        row.angelus_snooze_hour = target_local.hour
+    else:
+        row.snooze_date = target_local.date()
+        row.snooze_hour = target_local.hour
+        if row.last_notified_slot == "snooze":
+            row.last_notified_date = None
+            row.last_notified_slot = None
     row.updated_at = current_utc
 
     await session.commit()
-    return SnoozeResponse(snooze_date=row.snooze_date, snooze_hour=row.snooze_hour)
+    return SnoozeResponse(
+        snooze_date=target_local.date(),
+        snooze_hour=target_local.hour,
+        kind=kind,
+    )
 
 
 def _build_ngsw_notification_payload(
@@ -377,13 +395,23 @@ def _build_ngsw_notification_payload(
     }
 
 
-def _build_angelus_notification_payload(local_date: date) -> dict[str, Any]:
+def _build_angelus_notification_payload(
+    local_date: date,
+    *,
+    is_snooze: bool = False,
+) -> dict[str, Any]:
     """Build a Web Push payload for the daily Angelus prayer opening `/aniol-panski`."""
+    body = (
+        "Wracamy do modlitwy Anioł Pański za wspólnotę — kliknij, aby otworzyć treść."
+        if is_snooze
+        else "Chwila modlitwy w intencji wspólnoty — kliknij, aby otworzyć treść."
+    )
     return {
         "notification": {
             "title": "Anioł Pański za Wspólnotę Miriam",
-            "body": "Chwila modlitwy w intencji wspólnoty — kliknij, aby otworzyć treść.",
+            "body": body,
             "tag": f"miriam-angelus-{local_date.isoformat()}",
+            "actions": [{"action": "snooze", "title": "Za godzinę"}],
             "data": {
                 "date": local_date.isoformat(),
                 "kind": "angelus",
@@ -391,7 +419,11 @@ def _build_angelus_notification_payload(local_date: date) -> dict[str, Any]:
                     "default": {
                         "operation": "navigateLastFocusedOrOpen",
                         "url": "/aniol-panski",
-                    }
+                    },
+                    "snooze": {
+                        "operation": "navigateLastFocusedOrOpen",
+                        "url": "/aniol-panski?snooze=1",
+                    },
                 },
             },
         }
@@ -499,16 +531,25 @@ async def dispatch_due_reminders(
                         sent_count += 1
 
         # 2) Daily Angelus prayer reminder (every day, including Wednesdays)
-        if (
-            sub.is_active
-            and sub.angelus_hour is not None
+        angelus_snooze_due = (
+            sub.angelus_snooze_date == local_date and sub.angelus_snooze_hour == local_now.hour
+        )
+        angelus_regular_due = (
+            sub.angelus_hour is not None
             and sub.angelus_hour == local_now.hour
             and sub.last_angelus_notified_date != local_date
-        ):
+        )
+        if sub.is_active and (angelus_snooze_due or angelus_regular_due):
             if sub.last_angelus_date == local_date:
+                if angelus_snooze_due:
+                    sub.angelus_snooze_date = None
+                    sub.angelus_snooze_hour = None
                 skipped_already_read += 1
             else:
-                angelus_payload = _build_angelus_notification_payload(local_date)
+                angelus_payload = _build_angelus_notification_payload(
+                    local_date,
+                    is_snooze=angelus_snooze_due,
+                )
                 try:
                     await sender.send(
                         endpoint=sub.endpoint,
@@ -531,6 +572,9 @@ async def dispatch_due_reminders(
                         failed_count += 1
                 else:
                     sub.last_angelus_notified_date = local_date
+                    if angelus_snooze_due:
+                        sub.angelus_snooze_date = None
+                        sub.angelus_snooze_hour = None
                     sub.updated_at = current_utc
                     sent_count += 1
                     angelus_sent_count += 1

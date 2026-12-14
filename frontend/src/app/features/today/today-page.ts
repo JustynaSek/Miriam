@@ -87,7 +87,20 @@ export class TodayPageComponent implements OnInit {
   protected readonly hasCurrentNote = computed(() => this.currentNote().trim().length > 0);
 
   ngOnInit(): void {
-    const tickClock = () => this.now.set(new Date());
+    const tickClock = () => {
+      this.now.set(new Date());
+      // If the PWA stayed open in phone memory overnight, reload today's reading automatically
+      // so the user doesn't see yesterday's entry (and the snooze button stays visible for today).
+      const currentPayload = this.payload();
+      if (
+        !this.loading() &&
+        !this.requestedQueryDate() &&
+        currentPayload &&
+        currentPayload.requested_date !== this.todayIso()
+      ) {
+        this.retry();
+      }
+    };
     const intervalId = setInterval(tickClock, 30_000);
     const onVisibilityChange = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {

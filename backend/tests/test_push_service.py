@@ -416,3 +416,67 @@ async def test_snooze_rejects_crossing_midnight_after_23(db_session: AsyncSessio
     assert row is not None
     assert row.snooze_date is None
     assert row.snooze_hour is None
+
+
+async def test_angelus_one_time_snooze_fires_even_on_wednesday_and_clears_on_done(
+    db_session: AsyncSession,
+) -> None:
+    await upsert_subscription(
+        db_session,
+        device_id="device-angelus-snooze",
+        payload=_make_sub("https://push.example/ang-snz", morning=None, evening=None, angelus=12),
+    )
+
+    sender = FakePushSender()
+    # Wednesday 2026-12-09 (no bulletin reading!) 12:01 Warsaw -> regular Angelus fires
+    wed_12 = datetime(2026, 12, 9, 11, 1, tzinfo=UTC)
+    first = await dispatch_due_reminders(db_session, sender, now_utc=wed_12)
+    assert first.angelus_sent_count == 1
+    assert sender.sent[0][1]["notification"]["actions"] == [
+        {"action": "snooze", "title": "Za godzinę"}
+    ]
+    assert (
+        sender.sent[0][1]["notification"]["data"]["onActionClick"]["snooze"]["url"]
+        == "/aniol-panski?snooze=1"
+    )
+
+    # User snoozes Angelus at 12:10 -> 13:00 (regular angelus_hour=12 must stay untouched)
+    snooze = await snooze_reminder(
+        db_session,
+        device_id="device-angelus-snooze",
+        hours=1,
+        kind="angelus",
+        now_utc=datetime(2026, 12, 9, 11, 10, tzinfo=UTC),
+    )
+    assert snooze is not None
+    assert snooze.kind == "angelus"
+    assert snooze.snooze_date == date(2026, 12, 9)
+    assert snooze.snooze_hour == 13
+
+    # 13:01 Warsaw -> snoozed Angelus fires and clears one-time snooze
+    wed_13 = datetime(2026, 12, 9, 12, 1, tzinfo=UTC)
+    second = await dispatch_due_reminders(db_session, sender, now_utc=wed_13)
+    assert second.angelus_sent_count == 1
+
+    row = await db_session.get(PushSubscriptionRow, "device-angelus-snooze")
+    assert row is not None
+    assert row.angelus_hour == 12
+    assert row.angelus_snooze_date is None
+    assert row.angelus_snooze_hour is None
+
+    # Snooze again at 13:15 -> 14:00, then mark Angelus done -> 14:01 skips!
+    await snooze_reminder(
+        db_session,
+        device_id="device-angelus-snooze",
+        hours=1,
+        kind="angelus",
+        now_utc=datetime(2026, 12, 9, 12, 15, tzinfo=UTC),
+    )
+    await update_read_status(
+        db_session,
+        device_id="device-angelus-snooze",
+        update=ReadStatusUpdate(read_date=date(2026, 12, 9), is_read=True, kind="angelus"),
+    )
+    wed_14 = datetime(2026, 12, 9, 13, 1, tzinfo=UTC)
+    third = await dispatch_due_reminders(db_session, sender, now_utc=wed_14)
+    assert third.angelus_sent_count == 0

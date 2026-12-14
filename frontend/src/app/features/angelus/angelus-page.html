@@ -1,7 +1,7 @@
 <article class="card prayer-card">
   <div class="prayer-header">
     <span class="badge badge--accent">Modlitwa wspólnotowa</span>
-    <span class="prayer-date">{{ todayLabel }}</span>
+    <span class="prayer-date">{{ todayLabel() }}</span>
   </div>
 
   <h1 class="prayer-title">
@@ -128,9 +128,31 @@
         <span>Oznacz jako odmówiony dziś</span>
       }
     </button>
+
+    @if (canSnoozeToday()) {
+      <button
+        type="button"
+        class="btn btn--full snooze-btn"
+        [class.snooze-btn--scheduled]="activeSnooze() !== null"
+        [disabled]="snoozeBusy() || activeSnooze() !== null"
+        (click)="snoozeOneHour()"
+      >
+        @if (activeSnoozeLabel(); as snoozeHour) {
+          ✓ Przypomnienie ustawione na {{ snoozeHour }}
+        } @else if (snoozeBusy()) {
+          Ustawiam przypomnienie…
+        } @else {
+          Przypomnij za godzinę
+        }
+      </button>
+    }
+
+    @if (snoozeError(); as err) {
+      <p class="snooze-feedback snooze-feedback--err" role="alert">{{ err }}</p>
+    }
   </div>
 </article>
 
 <footer class="reminder-link">
-  <a routerLink="/postep">Ustaw godzinę przypomnienia o Aniele Pańskim →</a>
+  <a routerLink="/postep">Zmień stałą godzinę w ustawieniach →</a>
 </footer>

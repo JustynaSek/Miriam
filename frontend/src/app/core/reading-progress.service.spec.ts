@@ -143,8 +143,42 @@ describe('ReadingProgressService', () => {
 
     // Disabling push also clears snooze
     service.setSnooze('2026-12-11', 14);
+    service.setAngelusSnooze('2026-12-11', 13);
     expect(service.activeSnooze()).not.toBeNull();
+    expect(service.activeAngelusSnooze()).not.toBeNull();
     service.setPushState(false, 9, 20, 12);
     expect(service.activeSnooze()).toBeNull();
+    expect(service.activeAngelusSnooze()).toBeNull();
+  });
+
+  it('tracks Angelus snooze independently and clears it when Angelus is marked done', () => {
+    service.setPushState(true, 9, 20, 12);
+    service.setSnooze('2026-12-14', 10);
+    service.setAngelusSnooze('2026-12-14', 13);
+
+    expect(
+      service.getActiveAngelusSnoozeForDate('2026-12-14', new Date(2026, 11, 14, 12, 15)),
+    ).toEqual({ date: '2026-12-14', hour: 13 });
+    expect(
+      service.getActiveAngelusSnoozeForDate('2026-12-14', new Date(2026, 11, 14, 13, 1)),
+    ).toBeNull();
+
+    // Marking Angelus done clears Angelus snooze without touching reading snooze
+    service.setAngelus('2026-12-14', true);
+    const req = httpMock.expectOne(
+      `/api/push/subscriptions/${encodeURIComponent(service.deviceId)}/read-status`,
+    );
+    req.flush({
+      device_id: service.deviceId,
+      morning_hour: 9,
+      evening_hour: 20,
+      angelus_hour: 12,
+      timezone: 'Europe/Warsaw',
+      last_read_date: null,
+      last_angelus_date: '2026-12-14',
+      is_active: true,
+    });
+    expect(service.activeAngelusSnooze()).toBeNull();
+    expect(service.activeSnooze()).toEqual({ date: '2026-12-14', hour: 10 });
   });
 });
