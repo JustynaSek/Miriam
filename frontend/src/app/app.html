@@ -46,6 +46,15 @@
           </svg>
         }
       </button>
+      <button
+        type="button"
+        class="icon-btn"
+        (click)="openWelcome()"
+        aria-label="Przewodnik po aplikacji"
+        title="Jak korzystać z aplikacji"
+      >
+        ?
+      </button>
     </div>
   </div>
 </header>
@@ -106,6 +115,13 @@
 <main class="shell-main">
   <router-outlet />
 </main>
+
+@if (showWelcome()) {
+  <app-welcome-modal
+    (closed)="closeWelcome()"
+    (goToReminders)="openRemindersFromWelcome()"
+  />
+}
 
 <nav class="bottom-nav" aria-label="Nawigacja główna">
   <a
