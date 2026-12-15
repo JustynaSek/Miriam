@@ -166,10 +166,18 @@
   gap: 0.22rem;
   color: var(--text-muted);
   text-decoration: none;
-  font-size: 0.7rem;
+  font-size: clamp(0.6rem, 2.5vw, 0.7rem);
   font-weight: 600;
   text-align: center;
-  padding: 0 0.15rem;
+  padding: 0 0.1rem;
+  min-width: 0;
+
+  span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 
   &--active {
     color: var(--accent);

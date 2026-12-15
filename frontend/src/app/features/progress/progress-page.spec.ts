@@ -62,7 +62,7 @@ describe('ProgressPageComponent', () => {
 
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(text).not.toContain('Zapisz godziny');
-    expect(text).toContain('Wyłącz przypomnienia');
+    expect(text).toContain('Wyłącz powiadomienia');
 
     const comp = fixture.componentInstance as unknown as {
       selectedMorning: number | null;
@@ -100,7 +100,7 @@ describe('ProgressPageComponent', () => {
     fixture.detectChanges();
 
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    expect(text).toContain('Włącz przypomnienia');
+    expect(text).toContain('Włącz powiadomienia');
 
     const comp = fixture.componentInstance as unknown as {
       selectedMorning: number | null;

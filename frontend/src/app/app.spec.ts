@@ -32,7 +32,7 @@ describe('App', () => {
     const navLabels = Array.from(compiled.querySelectorAll('.bottom-nav__item span')).map((el) =>
       el.textContent?.trim(),
     );
-    expect(navLabels).toEqual(['Dzisiaj', 'Anioł Pański', 'Ogłoszenia', 'Kontakt', 'Postęp']);
+    expect(navLabels).toEqual(['Dzisiaj', 'Anioł Pański', 'Ogłoszenia', 'Kontakt', 'Powiadomienia']);
   });
 
   it('shows the welcome guide once on first visit and lets the user reopen it via ?', () => {

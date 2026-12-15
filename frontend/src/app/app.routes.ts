@@ -31,10 +31,15 @@ export const routes: Routes = [
     title: 'Kontakt i Pogotowie · Biuletyn Miriam',
   },
   {
-    path: 'postep',
+    path: 'powiadomienia',
     loadComponent: () =>
       import('./features/progress/progress-page').then((m) => m.ProgressPageComponent),
-    title: 'Postęp i ustawienia · Biuletyn Miriam',
+    title: 'Powiadomienia i postęp · Biuletyn Miriam',
+  },
+  {
+    path: 'postep',
+    redirectTo: 'powiadomienia',
+    pathMatch: 'full',
   },
   {
     path: '**',

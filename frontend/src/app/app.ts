@@ -49,7 +49,7 @@ export class App {
 
   protected openRemindersFromWelcome(): void {
     this.closeWelcome();
-    void this.router.navigate(['/postep'], { fragment: 'przypomnienia' });
+    void this.router.navigate(['/powiadomienia']);
   }
 
   protected reloadForUpdate(): void {
