@@ -232,6 +232,11 @@ async def test_push_subscription_lifecycle_and_dispatch(api_client: httpx.AsyncC
     assert put_resp.json()["device_id"] == device_id
     assert put_resp.json()["angelus_hour"] == 12
 
+    get_resp = await api_client.get(f"/api/push/subscriptions/{device_id}")
+    assert get_resp.status_code == 200
+    assert get_resp.json()["is_active"] is True
+    assert get_resp.json()["morning_hour"] == 8
+
     read_resp = await api_client.post(
         f"/api/push/subscriptions/{device_id}/read-status",
         json={"read_date": "2026-12-10", "is_read": True},

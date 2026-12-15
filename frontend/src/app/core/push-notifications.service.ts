@@ -76,7 +76,34 @@ export class PushNotificationsService {
       return;
     }
     try {
+      let forceRenew = false;
+      try {
+        const serverSub = await firstValueFrom(
+          this.api.getPushSubscription(this.progress.deviceId),
+        );
+        if (!serverSub.is_active) {
+          forceRenew = true;
+        }
+      } catch (err: unknown) {
+        const status = (err as { status?: number })?.status;
+        if (status === 404) {
+          forceRenew = true;
+        } else {
+          // Offline or temporary server error — wait for next launch
+          return;
+        }
+      }
+
       let subscription = currentSub;
+      if (forceRenew && subscription) {
+        // Server deactivated old endpoint (e.g. 410 Gone) -> drop stale token & create fresh one
+        await this.swPush.unsubscribe().catch(() => {
+          // Ignore if already unsubscribed
+        });
+        subscription = null;
+        this.lastSyncedFingerprint = null;
+      }
+
       if (!subscription) {
         const publicKey = await this.getVapidPublicKey();
         subscription = await this.swPush.requestSubscription({
@@ -93,7 +120,7 @@ export class PushNotificationsService {
       }
 
       const fingerprint = `${endpoint}|${p256dh}|${auth}`;
-      if (fingerprint === this.lastSyncedFingerprint) {
+      if (!forceRenew && fingerprint === this.lastSyncedFingerprint) {
         return;
       }
 

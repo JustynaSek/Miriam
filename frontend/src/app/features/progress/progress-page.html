@@ -201,3 +201,46 @@
     }
   </div>
 </section>
+
+@if (install.helpMode() !== 'none') {
+  <section class="section">
+    <h2 class="section-title">Aplikacja na telefon</h2>
+    <div class="card push-card">
+      @switch (install.helpMode()) {
+        @case ('native') {
+          <p class="muted">Dodaj ikonę Biuletynu Miriam na ekran telefonu.</p>
+          <div class="push-actions">
+            <button
+              type="button"
+              class="btn btn--primary"
+              [disabled]="install.installing()"
+              (click)="install.promptInstall()"
+            >
+              Zainstaluj aplikację
+            </button>
+          </div>
+        }
+        @case ('in_app_browser') {
+          <p class="muted">
+            Otwarto stronę wewnątrz komunikatora. Kliknij menu <strong>⋮</strong> u góry i wybierz
+            <strong>„Otwórz w Chrome”</strong> lub <strong>„Otwórz w Safari”</strong>, aby dodać
+            aplikację na ekran telefonu.
+          </p>
+        }
+        @case ('ios') {
+          <p class="muted">
+            Na iPhonie otwórz stronę w <strong>Safari</strong>, dotknij ikony
+            <strong>Udostępnij (↑)</strong> → <strong>„Do ekranu początkowego”</strong>.
+          </p>
+        }
+        @case ('android_manual') {
+          <p class="muted">
+            Aby dodać aplikację na ekran telefonu, otwórz menu przeglądarki (<strong>⋮</strong>) i
+            wybierz <strong>„Dodaj do ekranu głównego”</strong> lub
+            <strong>„Zainstaluj aplikację”</strong>.
+          </p>
+        }
+      }
+    </div>
+  </section>
+}

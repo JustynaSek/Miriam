@@ -270,6 +270,18 @@ async def upsert_subscription(
     return _row_to_info(row)
 
 
+async def get_subscription(
+    session: AsyncSession,
+    *,
+    device_id: str,
+) -> PushSubscriptionInfo | None:
+    """Return a device's push subscription metadata, or None if not found."""
+    row = await session.get(PushSubscriptionRow, device_id)
+    if row is None:
+        return None
+    return _row_to_info(row)
+
+
 async def delete_subscription(session: AsyncSession, *, device_id: str) -> bool:
     """Delete a device's push subscription. Returns True if a row was removed."""
     row = await session.get(PushSubscriptionRow, device_id)
