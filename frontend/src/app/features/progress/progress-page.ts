@@ -5,6 +5,7 @@ import { RouterLink } from '@angular/router';
 import { catchError, debounceTime, from, of, Subject, switchMap } from 'rxjs';
 
 import { ApiService } from '../../core/api.service';
+import { InstallPromptService } from '../../core/install-prompt.service';
 import {
   Bulletin,
   DAY_LABELS_PL,
@@ -26,6 +27,7 @@ export class ProgressPageComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   protected readonly progress = inject(ReadingProgressService);
   protected readonly push = inject(PushNotificationsService);
+  protected readonly install = inject(InstallPromptService);
 
   protected readonly loading = signal(true);
   protected readonly bulletin = signal<Bulletin | null>(null);

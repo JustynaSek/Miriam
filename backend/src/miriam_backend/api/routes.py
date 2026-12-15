@@ -40,6 +40,7 @@ from miriam_backend.services.push_service import (
     SnoozeUnavailableError,
     delete_subscription,
     dispatch_due_reminders,
+    get_subscription,
     send_test_notification,
     snooze_reminder,
     update_read_status,
@@ -152,6 +153,25 @@ async def read_vapid_public_key(
             detail="Web Push is not configured on the server.",
         )
     return VapidPublicKeyResponse(public_key=settings.vapid_public_key)
+
+
+@router.get(
+    "/push/subscriptions/{device_id}",
+    response_model=PushSubscriptionInfo,
+    tags=["push"],
+)
+async def read_push_subscription(
+    device_id: Annotated[str, Path(min_length=8, max_length=64)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> PushSubscriptionInfo:
+    """Return current subscription status (`is_active`, hours) so PWAs can self-heal after 410."""
+    info = await get_subscription(session, device_id=device_id)
+    if info is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Subscription not found.",
+        )
+    return info
 
 
 @router.put(

@@ -55,5 +55,19 @@ describe('InstallPromptService', () => {
     service.dismiss();
     expect(service.bannerMode()).toBe('none');
     expect(localStorage.getItem('miriam.installDismissed.v1')).toBe('1');
+    // Fallback help card in Progress tab remains available even after dismissing top banner
+    expect(service.helpMode()).toBe('native');
+  });
+
+  it('hides top banner when app was previously installed, but re-enables if beforeinstallprompt fires', () => {
+    localStorage.setItem('miriam.installed.v1', '1');
+    const service = TestBed.inject(InstallPromptService);
+    expect(service.bannerMode()).toBe('none');
+
+    // If user uninstalled and Chrome emits beforeinstallprompt again, native install returns
+    const fakeEvent = new Event('beforeinstallprompt') as BeforeInstallPromptEvent;
+    window.dispatchEvent(fakeEvent);
+    expect(service.bannerMode()).toBe('native');
+    expect(localStorage.getItem('miriam.installed.v1')).toBeNull();
   });
 });

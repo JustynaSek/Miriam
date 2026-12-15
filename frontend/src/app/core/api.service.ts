@@ -52,6 +52,12 @@ export class ApiService {
     return this.http.get<{ public_key: string }>(`${this.baseUrl}/api/push/vapid-public-key`);
   }
 
+  getPushSubscription(deviceId: string): Observable<PushSubscriptionInfo> {
+    return this.http.get<PushSubscriptionInfo>(
+      `${this.baseUrl}/api/push/subscriptions/${encodeURIComponent(deviceId)}`,
+    );
+  }
+
   upsertPushSubscription(
     deviceId: string,
     payload: PushSubscriptionPayload,
