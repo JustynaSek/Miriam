@@ -1,0 +1,74 @@
+<div
+  class="modal-backdrop"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="welcome-modal-title"
+  (click)="onBackdropClick($event)"
+>
+  <div class="modal-card">
+    <div class="modal-header">
+      <div class="modal-title-group">
+        <span class="modal-mark" aria-hidden="true">M</span>
+        <div>
+          <h2 id="welcome-modal-title" class="modal-title">Witaj w Biuletynie Miriam</h2>
+          <p class="modal-subtitle">Krótki przewodnik po aplikacji</p>
+        </div>
+      </div>
+      <button
+        type="button"
+        class="modal-close"
+        aria-label="Zamknij przewodnik"
+        (click)="closed.emit()"
+      >
+        ×
+      </button>
+    </div>
+
+    <ul class="guide-list">
+      <li class="guide-item">
+        <span class="guide-icon" aria-hidden="true">📖</span>
+        <div>
+          <strong>Dzisiaj</strong>
+          <p>Codzienne rozważanie z bieżącego biuletynu, własne prywatne notatki i odhaczanie przeczytanych dni.</p>
+        </div>
+      </li>
+
+      <li class="guide-item">
+        <span class="guide-icon" aria-hidden="true">🔔</span>
+        <div>
+          <strong>Anioł Pański</strong>
+          <p>Treść modlitwy (także na Okres Wielkanocny) zawsze pod ręką — działa również bez internetu.</p>
+        </div>
+      </li>
+
+      <li class="guide-item">
+        <span class="guide-icon" aria-hidden="true">📅</span>
+        <div>
+          <strong>Ogłoszenia i Kontakt</strong>
+          <p>Aktualności ze strony, spotkania z dodawaniem do kalendarza oraz szybki SMS do Pogotowia Modlitewnego.</p>
+        </div>
+      </li>
+    </ul>
+
+    <div class="reminder-callout">
+      <strong>Codzienne przypomnienia (Web Push)</strong>
+      <p>
+        W zakładce <strong>Postęp</strong> możesz włączyć powiadomienia o czytaniu biuletynu oraz
+        modlitwie Anioł Pański o wybranych przez siebie godzinach.
+      </p>
+    </div>
+
+    <div class="modal-actions">
+      <button type="button" class="btn btn--primary btn--full" (click)="goToReminders.emit()">
+        Ustaw przypomnienia →
+      </button>
+      <button type="button" class="btn btn--full" (click)="closed.emit()">
+        Zacznij czytać
+      </button>
+    </div>
+
+    <p class="modal-footnote">
+      Do tego przewodnika możesz wrócić w każdej chwili, klikając ikonę <strong>?</strong> u góry ekranu.
+    </p>
+  </div>
+</div>

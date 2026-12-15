@@ -34,4 +34,29 @@ describe('App', () => {
     );
     expect(navLabels).toEqual(['Dzisiaj', 'Anioł Pański', 'Ogłoszenia', 'Kontakt', 'Postęp']);
   });
+
+  it('shows the welcome guide once on first visit and lets the user reopen it via ?', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('app-welcome-modal')).not.toBeNull();
+    expect(compiled.textContent).toContain('Witaj w Biuletynie Miriam');
+    expect(compiled.textContent).not.toContain('bez zakładania konta');
+
+    const closeBtn = compiled.querySelector('.modal-close') as HTMLButtonElement;
+    closeBtn.click();
+    fixture.detectChanges();
+
+    expect(compiled.querySelector('app-welcome-modal')).toBeNull();
+    expect(localStorage.getItem('miriam.onboardingDone.v1')).toBe('1');
+
+    const helpBtn = compiled.querySelector(
+      'button[aria-label="Przewodnik po aplikacji"]',
+    ) as HTMLButtonElement;
+    helpBtn.click();
+    fixture.detectChanges();
+
+    expect(compiled.querySelector('app-welcome-modal')).not.toBeNull();
+  });
 });

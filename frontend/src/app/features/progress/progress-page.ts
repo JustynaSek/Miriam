@@ -1,7 +1,7 @@
 import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { catchError, debounceTime, from, of, Subject, switchMap } from 'rxjs';
 
 import { ApiService } from '../../core/api.service';
@@ -24,6 +24,7 @@ import { ReadingProgressService } from '../../core/reading-progress.service';
 })
 export class ProgressPageComponent implements OnInit {
   private readonly api = inject(ApiService);
+  private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly progress = inject(ReadingProgressService);
   protected readonly push = inject(PushNotificationsService);
@@ -76,6 +77,18 @@ export class ProgressPageComponent implements OnInit {
 
   ngOnInit(): void {
     this.push.prefetchVapidKey();
+
+    this.route.fragment
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((fragment) => {
+        if (fragment === 'przypomnienia' && typeof document !== 'undefined') {
+          setTimeout(() => {
+            document
+              .getElementById('przypomnienia')
+              ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, 120);
+        }
+      });
 
     this.autosave$
       .pipe(

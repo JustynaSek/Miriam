@@ -107,6 +107,14 @@
               Przypomnij za godzinę
             }
           </button>
+        } @else if (!progress.pushEnabled() && !isCurrentReadingDone() && reading.reading_date === todayIso()) {
+          <a
+            class="reminder-setup-link"
+            routerLink="/postep"
+            fragment="przypomnienia"
+          >
+            Włącz codzienne przypomnienia →
+          </a>
         }
 
         @if (snoozeError(); as err) {
