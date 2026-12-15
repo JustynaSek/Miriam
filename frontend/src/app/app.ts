@@ -2,6 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { SwUpdate } from '@angular/service-worker';
 
+import { InstallPromptService } from './core/install-prompt.service';
 import { PushNotificationsService } from './core/push-notifications.service';
 import { ReadingProgressService } from './core/reading-progress.service';
 
@@ -14,6 +15,7 @@ import { ReadingProgressService } from './core/reading-progress.service';
 })
 export class App {
   protected readonly progress = inject(ReadingProgressService);
+  protected readonly install = inject(InstallPromptService);
   private readonly swUpdate = inject(SwUpdate);
   private readonly push = inject(PushNotificationsService);
 
