@@ -57,6 +57,19 @@
   gap: 0.95rem;
 }
 
+.push-card--cta {
+  border-color: var(--accent);
+  background: linear-gradient(180deg, var(--bg-accent-soft) 0%, var(--bg-surface) 42%);
+}
+
+.push-enable-cta {
+  padding: 0.95rem 1.2rem;
+  font-size: 1.06rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  box-shadow: 0 6px 18px rgba(154, 75, 36, 0.28);
+}
+
 .progress-summary {
   display: flex;
   align-items: center;

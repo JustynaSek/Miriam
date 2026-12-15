@@ -1,5 +1,147 @@
+<section id="przypomnienia" class="section">
+  <div class="section-header">
+    <h1 class="section-title">Powiadomienia</h1>
+    @if (progress.pushEnabled()) {
+      <span
+        class="autosave-pill"
+        [class.autosave-pill--saving]="push.saveState() === 'saving'"
+        [class.autosave-pill--saved]="push.saveState() === 'saved'"
+        [class.autosave-pill--error]="push.saveState() === 'error'"
+        role="status"
+      >
+        @if (push.saveState() === 'saving') {
+          Zapisywanie…
+        } @else if (push.saveState() === 'saved') {
+          ✓ Zapisano
+        } @else if (push.saveState() === 'error') {
+          Błąd zapisu
+        } @else {
+          Autozapis włączony
+        }
+      </span>
+    }
+  </div>
+
+  <div class="card push-card" [class.push-card--cta]="!progress.pushEnabled()">
+    @if (!progress.pushEnabled()) {
+      <button
+        type="button"
+        class="btn btn--primary btn--full push-enable-cta"
+        [disabled]="push.busy() || hasDuplicateHours() || !hasAnyReminderSelected()"
+        (click)="enablePush()"
+      >
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+        </svg>
+        <span>Włącz powiadomienia</span>
+      </button>
+    }
+
+    <p class="muted">
+      Wybierz dowolne godziny w ciągu dnia — przypomnienie <strong>nie przyjdzie</strong>, jeśli
+      dzisiejszy wpis jest już oznaczony jako przeczytany.
+      @if (progress.pushEnabled()) {
+        Zmiany godzin zapisują się automatycznie.
+      }
+    </p>
+
+    <div class="form-grid">
+      <label class="field">
+        <span>Główne przypomnienie o biuletynie</span>
+        <select
+          [(ngModel)]="selectedMorning"
+          (ngModelChange)="onHoursChange()"
+          [disabled]="push.busy()"
+        >
+          <option [ngValue]="null">Wyłączone</option>
+          @for (h of allHours; track h) {
+            <option [ngValue]="h">{{ formatHour(h) }}</option>
+          }
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Drugie przypomnienie o biuletynie (opcjonalne)</span>
+        <select
+          [(ngModel)]="selectedEvening"
+          (ngModelChange)="onHoursChange()"
+          [disabled]="push.busy()"
+        >
+          <option [ngValue]="null">Wyłączone</option>
+          @for (h of allHours; track h) {
+            <option [ngValue]="h">{{ formatHour(h) }}</option>
+          }
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Modlitwa „Anioł Pański” (codziennie)</span>
+        <select
+          [(ngModel)]="selectedAngelus"
+          (ngModelChange)="onHoursChange()"
+          [disabled]="push.busy()"
+        >
+          <option [ngValue]="null">Wyłączone</option>
+          @for (h of allHours; track h) {
+            <option [ngValue]="h">{{ formatHour(h) }}</option>
+          }
+        </select>
+      </label>
+    </div>
+
+    @if (hasDuplicateHours()) {
+      <p class="feedback feedback--err" role="alert">
+        Wybierz dwie różne godziny dla biuletynu albo wyłącz drugie przypomnienie.
+      </p>
+    } @else if (progress.pushEnabled() && !hasAnyReminderSelected()) {
+      <p class="feedback feedback--warn" role="status">
+        Wybierz przynajmniej jedną godzinę albo kliknij „Wyłącz powiadomienia”.
+      </p>
+    }
+
+    @if (progress.pushEnabled()) {
+      <div class="push-actions">
+        <button type="button" class="btn" [disabled]="push.busy()" (click)="disablePush()">
+          Wyłącz powiadomienia
+        </button>
+        @if (push.saveState() === 'error') {
+          <button
+            type="button"
+            class="btn btn--primary"
+            [disabled]="hasDuplicateHours() || !hasAnyReminderSelected()"
+            (click)="retryAutosave()"
+          >
+            Spróbuj ponownie
+          </button>
+        }
+      </div>
+    }
+
+    @if (push.statusMessage(); as msg) {
+      <p class="feedback feedback--ok" role="status">{{ msg }}</p>
+    }
+    @if (push.errorMessage(); as err) {
+      <p class="feedback feedback--err" role="alert">{{ err }}</p>
+    }
+    @if (push.requiresIosHomeScreenInstall) {
+      <p class="hint">
+        <strong>iPhone / iPad:</strong> aby otrzymywać powiadomienia, otwórz tę stronę w
+        <strong>Safari</strong>, dotknij ikony <em>Udostępnij</em> (kwadrat ze strzałką w górę) →
+        <em>Dodaj do ekranu początkowego</em>, a następnie otwórz aplikację z nowej ikony.
+      </p>
+    } @else if (!push.isSupported) {
+      <p class="hint">
+        Wskazówka: aby korzystać z powiadomień na telefonie, otwórz opublikowaną aplikację przez
+        HTTPS i wybierz w przeglądarce <em>Zainstaluj aplikację</em> (Android) lub
+        <em>Dodaj do ekranu początkowego</em> (iPhone).
+      </p>
+    }
+  </div>
+</section>
+
 <section class="section">
-  <h1 class="section-title">Twój postęp czytania</h1>
+  <h2 class="section-title">Twój postęp czytania</h2>
 
   @if (loading()) {
     <div class="card state-box" aria-busy="true">Ładowanie bieżącego tygodnia…</div>
@@ -64,142 +206,6 @@
       <p>Brak zsynchronizowanego biuletynu. Łącznie zapisanych dni: {{ progress.totalReadCount() }}.</p>
     </div>
   }
-</section>
-
-<section id="przypomnienia" class="section">
-  <div class="section-header">
-    <h2 class="section-title">Przypomnienia (Web Push)</h2>
-    @if (progress.pushEnabled()) {
-      <span
-        class="autosave-pill"
-        [class.autosave-pill--saving]="push.saveState() === 'saving'"
-        [class.autosave-pill--saved]="push.saveState() === 'saved'"
-        [class.autosave-pill--error]="push.saveState() === 'error'"
-        role="status"
-      >
-        @if (push.saveState() === 'saving') {
-          Zapisywanie…
-        } @else if (push.saveState() === 'saved') {
-          ✓ Zapisano
-        } @else if (push.saveState() === 'error') {
-          Błąd zapisu
-        } @else {
-          Autozapis włączony
-        }
-      </span>
-    }
-  </div>
-
-  <div class="card push-card">
-    <p class="muted">
-      Bez zakładania konta i bez maila. Wybierz dowolną godzinę w ciągu dnia — przypomnienie
-      <strong>nie przyjdzie</strong>, jeśli dzisiejszy wpis jest już oznaczony jako przeczytany.
-      @if (progress.pushEnabled()) {
-        Zmiany godzin zapisują się automatycznie.
-      }
-    </p>
-
-    <div class="form-grid">
-      <label class="field">
-        <span>Główne przypomnienie o biuletynie</span>
-        <select
-          [(ngModel)]="selectedMorning"
-          (ngModelChange)="onHoursChange()"
-          [disabled]="push.busy()"
-        >
-          <option [ngValue]="null">Wyłączone</option>
-          @for (h of allHours; track h) {
-            <option [ngValue]="h">{{ formatHour(h) }}</option>
-          }
-        </select>
-      </label>
-
-      <label class="field">
-        <span>Drugie przypomnienie o biuletynie (opcjonalne)</span>
-        <select
-          [(ngModel)]="selectedEvening"
-          (ngModelChange)="onHoursChange()"
-          [disabled]="push.busy()"
-        >
-          <option [ngValue]="null">Wyłączone</option>
-          @for (h of allHours; track h) {
-            <option [ngValue]="h">{{ formatHour(h) }}</option>
-          }
-        </select>
-      </label>
-
-      <label class="field">
-        <span>Modlitwa „Anioł Pański” (codziennie)</span>
-        <select
-          [(ngModel)]="selectedAngelus"
-          (ngModelChange)="onHoursChange()"
-          [disabled]="push.busy()"
-        >
-          <option [ngValue]="null">Wyłączone</option>
-          @for (h of allHours; track h) {
-            <option [ngValue]="h">{{ formatHour(h) }}</option>
-          }
-        </select>
-      </label>
-    </div>
-
-    @if (hasDuplicateHours()) {
-      <p class="feedback feedback--err" role="alert">
-        Wybierz dwie różne godziny dla biuletynu albo wyłącz drugie przypomnienie.
-      </p>
-    } @else if (progress.pushEnabled() && !hasAnyReminderSelected()) {
-      <p class="feedback feedback--warn" role="status">
-        Wybierz przynajmniej jedną godzinę albo kliknij „Wyłącz przypomnienia”.
-      </p>
-    }
-
-    <div class="push-actions">
-      @if (!progress.pushEnabled()) {
-        <button
-          type="button"
-          class="btn btn--primary"
-          [disabled]="push.busy() || hasDuplicateHours() || !hasAnyReminderSelected()"
-          (click)="enablePush()"
-        >
-          Włącz przypomnienia
-        </button>
-      } @else {
-        <button type="button" class="btn" [disabled]="push.busy()" (click)="disablePush()">
-          Wyłącz przypomnienia
-        </button>
-        @if (push.saveState() === 'error') {
-          <button
-            type="button"
-            class="btn btn--primary"
-            [disabled]="hasDuplicateHours() || !hasAnyReminderSelected()"
-            (click)="retryAutosave()"
-          >
-            Spróbuj ponownie
-          </button>
-        }
-      }
-    </div>
-
-    @if (push.statusMessage(); as msg) {
-      <p class="feedback feedback--ok" role="status">{{ msg }}</p>
-    }
-    @if (push.errorMessage(); as err) {
-      <p class="feedback feedback--err" role="alert">{{ err }}</p>
-    }
-    @if (push.requiresIosHomeScreenInstall) {
-      <p class="hint">
-        <strong>iPhone / iPad:</strong> aby otrzymywać powiadomienia, otwórz tę stronę w
-        <strong>Safari</strong>, dotknij ikony <em>Udostępnij</em> (kwadrat ze strzałką w górę) →
-        <em>Dodaj do ekranu początkowego</em>, a następnie otwórz aplikację z nowej ikony.
-      </p>
-    } @else if (!push.isSupported) {
-      <p class="hint">
-        Wskazówka: aby korzystać z powiadomień na telefonie, otwórz opublikowaną aplikację przez
-        HTTPS i wybierz w przeglądarce <em>Zainstaluj aplikację</em> (Android) lub
-        <em>Dodaj do ekranu początkowego</em> (iPhone).
-      </p>
-    }
-  </div>
 </section>
 
 @if (install.helpMode() !== 'none') {
