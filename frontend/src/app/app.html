@@ -57,6 +57,52 @@
   </div>
 }
 
+@if (install.bannerMode() !== 'none') {
+  <div class="install-banner" role="region" aria-label="Instalacja aplikacji">
+    <div class="install-banner__text">
+      @switch (install.bannerMode()) {
+        @case ('native') {
+          <strong>Dodaj Biuletyn Miriam na ekran</strong>
+          <span>Szybki dostęp z ikony i powiadomienia o czytaniu.</span>
+        }
+        @case ('in_app_browser') {
+          <strong>Chcesz zainstalować aplikację?</strong>
+          <span>Kliknij menu ⋮ u góry i wybierz „Otwórz w Chrome” lub „Otwórz w Safari”.</span>
+        }
+        @case ('ios') {
+          <strong>Dodaj Biuletyn Miriam na iPhone’a</strong>
+          <span>W Safari dotknij Udostępnij (↑) → „Do ekranu początkowego”.</span>
+        }
+        @case ('android_manual') {
+          <strong>Dodaj Biuletyn Miriam na ekran</strong>
+          <span>Otwórz menu przeglądarki (⋮) → „Dodaj do ekranu głównego” lub „Zainstaluj”.</span>
+        }
+      }
+    </div>
+
+    <div class="install-banner__actions">
+      @if (install.bannerMode() === 'native') {
+        <button
+          type="button"
+          class="btn btn--primary install-banner__btn"
+          [disabled]="install.installing()"
+          (click)="install.promptInstall()"
+        >
+          Zainstaluj
+        </button>
+      }
+      <button
+        type="button"
+        class="install-banner__close"
+        aria-label="Zamknij podpowiedź instalacji"
+        (click)="install.dismiss()"
+      >
+        ×
+      </button>
+    </div>
+  </div>
+}
+
 <main class="shell-main">
   <router-outlet />
 </main>
