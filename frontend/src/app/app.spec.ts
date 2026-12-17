@@ -58,5 +58,17 @@ describe('App', () => {
     fixture.detectChanges();
 
     expect(compiled.querySelector('app-welcome-modal')).not.toBeNull();
+
+    // Clicking a guide link closes the modal cleanly
+    const guideLinks = compiled.querySelectorAll('app-welcome-modal .guide-link');
+    expect(guideLinks.length).toBe(4);
+    (guideLinks[1] as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(compiled.querySelector('app-welcome-modal')).toBeNull();
+
+    // Discreet prayer ministry icon is present in topbar
+    expect(
+      compiled.querySelector('a[aria-label="Diakonia modlitewna — modlitwa miesiąca"]'),
+    ).not.toBeNull();
   });
 });

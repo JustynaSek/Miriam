@@ -210,6 +210,30 @@ async def test_internal_sync_requires_valid_key_and_populates_content_endpoints(
     assert contact.json()["prayer_emergency_sms_number"] == "884-315-151"
     assert contact.json()["leaders"][0]["name"] == "ks. Damian Ziemba"
 
+    default_prayer = await api_client.get("/api/monthly-prayer")
+    assert default_prayer.status_code == 200
+    assert default_prayer.json()["month_key"] == "2026-12"
+    assert "Niepokalanie Poczętej" in default_prayer.json()["title"]
+
+    put_prayer = await api_client.put(
+        "/api/internal/monthly-prayer",
+        headers={"X-Sync-Key": "super-secret-cron-key"},
+        json={
+            "month_key": "2027-01",
+            "month_label": "Styczeń 2027",
+            "title": "Modlitwa o jedność",
+            "body_markdown": "Panie Jezu, prosimy o jedność wspólnoty.",
+            "closing_invocation": "Amen.",
+        },
+    )
+    assert put_prayer.status_code == 200
+    assert put_prayer.json()["month_key"] == "2027-01"
+
+    updated_prayer = await api_client.get("/api/monthly-prayer")
+    assert updated_prayer.status_code == 200
+    assert updated_prayer.json()["month_key"] == "2027-01"
+    assert updated_prayer.json()["title"] == "Modlitwa o jedność"
+
 
 async def test_push_subscription_lifecycle_and_dispatch(api_client: httpx.AsyncClient) -> None:
     vapid = await api_client.get("/api/push/vapid-public-key")

@@ -7,6 +7,7 @@ import { FontSizeScale, ThemeMode, todayLocalIsoDate } from './models';
 const STORAGE_KEYS = {
   readDates: 'miriam.readDates.v1',
   angelusDates: 'miriam.angelusDates.v1',
+  monthlyPrayerDates: 'miriam.monthlyPrayerDates.v1',
   notes: 'miriam.notes.v1',
   theme: 'miriam.theme.v1',
   fontSize: 'miriam.fontSize.v1',
@@ -14,6 +15,7 @@ const STORAGE_KEYS = {
   pushPrefs: 'miriam.pushPrefs.v1',
   snooze: 'miriam.snooze.v1',
   angelusSnooze: 'miriam.angelusSnooze.v1',
+  monthlyPrayerSnooze: 'miriam.monthlyPrayerSnooze.v1',
 } as const;
 
 const FONT_SCALES: readonly FontSizeScale[] = ['sm', 'md', 'lg', 'xl'];
@@ -28,6 +30,7 @@ interface StoredPushPrefs {
   morningHour: number | null;
   eveningHour: number | null;
   angelusHour: number | null;
+  monthlyPrayerHour: number | null;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -46,6 +49,12 @@ export class ReadingProgressService {
   readonly angelusDatesSet = computed(() => new Set(this._angelusDates()));
   readonly totalAngelusCount = computed(() => this._angelusDates().length);
 
+  private readonly _monthlyPrayerDates = signal<readonly string[]>(
+    this.loadDateList(STORAGE_KEYS.monthlyPrayerDates),
+  );
+  readonly monthlyPrayerDates = this._monthlyPrayerDates.asReadonly();
+  readonly monthlyPrayerDatesSet = computed(() => new Set(this._monthlyPrayerDates()));
+
   private readonly _notes = signal<Readonly<Record<string, string>>>(this.loadNotes());
   readonly notes = this._notes.asReadonly();
 
@@ -63,6 +72,7 @@ export class ReadingProgressService {
   readonly morningHour = signal<number | null>(this.initialPush.morningHour);
   readonly eveningHour = signal<number | null>(this.initialPush.eveningHour);
   readonly angelusHour = signal<number | null>(this.initialPush.angelusHour);
+  readonly monthlyPrayerHour = signal<number | null>(this.initialPush.monthlyPrayerHour);
 
   private readonly _activeSnooze = signal<StoredSnooze | null>(this.loadSnooze(STORAGE_KEYS.snooze));
   readonly activeSnooze = this._activeSnooze.asReadonly();
@@ -71,6 +81,11 @@ export class ReadingProgressService {
     this.loadSnooze(STORAGE_KEYS.angelusSnooze),
   );
   readonly activeAngelusSnooze = this._activeAngelusSnooze.asReadonly();
+
+  private readonly _activeMonthlyPrayerSnooze = signal<StoredSnooze | null>(
+    this.loadSnooze(STORAGE_KEYS.monthlyPrayerSnooze),
+  );
+  readonly activeMonthlyPrayerSnooze = this._activeMonthlyPrayerSnooze.asReadonly();
 
   constructor() {
     effect(() => {
@@ -95,6 +110,7 @@ export class ReadingProgressService {
         morningHour: this.morningHour(),
         eveningHour: this.eveningHour(),
         angelusHour: this.angelusHour(),
+        monthlyPrayerHour: this.monthlyPrayerHour(),
       };
       this.safeSetItem(STORAGE_KEYS.pushPrefs, JSON.stringify(prefs));
     });
@@ -166,6 +182,39 @@ export class ReadingProgressService {
     }
   }
 
+  isMonthlyPrayerDone(dateIso: string): boolean {
+    return this.monthlyPrayerDatesSet().has(dateIso);
+  }
+
+  toggleMonthlyPrayer(dateIso: string): boolean {
+    const nextState = !this.isMonthlyPrayerDone(dateIso);
+    this.setMonthlyPrayer(dateIso, nextState);
+    return nextState;
+  }
+
+  setMonthlyPrayer(dateIso: string, isDone: boolean): void {
+    const current = new Set(this._monthlyPrayerDates());
+    if (isDone) {
+      current.add(dateIso);
+    } else {
+      current.delete(dateIso);
+    }
+    const sorted = Array.from(current).sort();
+    this._monthlyPrayerDates.set(sorted);
+    this.safeSetItem(STORAGE_KEYS.monthlyPrayerDates, JSON.stringify(sorted));
+
+    if (isDone && this._activeMonthlyPrayerSnooze()?.date === dateIso) {
+      this.clearMonthlyPrayerSnooze();
+    }
+
+    if (this.pushEnabled()) {
+      this.api
+        .updateReadStatus(this.deviceId, dateIso, isDone, 'monthly_prayer')
+        .pipe(catchError(() => EMPTY))
+        .subscribe();
+    }
+  }
+
   getNote(dateIso: string): string {
     return this._notes()[dateIso] ?? '';
   }
@@ -216,6 +265,15 @@ export class ReadingProgressService {
     if (!enabled) {
       this.clearSnooze();
       this.clearAngelusSnooze();
+      this.clearMonthlyPrayerSnooze();
+      this.monthlyPrayerHour.set(null);
+    }
+  }
+
+  setMonthlyPrayerHour(hour: number | null): void {
+    this.monthlyPrayerHour.set(hour);
+    if (hour === null) {
+      this.clearMonthlyPrayerSnooze();
     }
   }
 
@@ -241,6 +299,17 @@ export class ReadingProgressService {
     this.safeRemoveItem(STORAGE_KEYS.angelusSnooze);
   }
 
+  setMonthlyPrayerSnooze(dateIso: string, hour: number): void {
+    const snooze: StoredSnooze = { date: dateIso, hour };
+    this._activeMonthlyPrayerSnooze.set(snooze);
+    this.safeSetItem(STORAGE_KEYS.monthlyPrayerSnooze, JSON.stringify(snooze));
+  }
+
+  clearMonthlyPrayerSnooze(): void {
+    this._activeMonthlyPrayerSnooze.set(null);
+    this.safeRemoveItem(STORAGE_KEYS.monthlyPrayerSnooze);
+  }
+
   /**
    * Return the stored snooze only if it is still pending for `dateIso` at `now`.
    * Automatically expires once the snoozed hour starts (HH:01, right after hourly dispatch).
@@ -251,6 +320,13 @@ export class ReadingProgressService {
 
   getActiveAngelusSnoozeForDate(dateIso: string, now: Date = new Date()): StoredSnooze | null {
     return this.evaluateActiveSnooze(this._activeAngelusSnooze(), dateIso, now);
+  }
+
+  getActiveMonthlyPrayerSnoozeForDate(
+    dateIso: string,
+    now: Date = new Date(),
+  ): StoredSnooze | null {
+    return this.evaluateActiveSnooze(this._activeMonthlyPrayerSnooze(), dateIso, now);
   }
 
   private evaluateActiveSnooze(
@@ -344,12 +420,20 @@ export class ReadingProgressService {
               : typeof parsed.angelusHour === 'number'
                 ? parsed.angelusHour
                 : null,
+          monthlyPrayerHour:
+            typeof parsed.monthlyPrayerHour === 'number' ? parsed.monthlyPrayerHour : null,
         };
       } catch {
         // Fall through to defaults
       }
     }
-    return { enabled: false, morningHour: 8, eveningHour: 20, angelusHour: 12 };
+    return {
+      enabled: false,
+      morningHour: 8,
+      eveningHour: 20,
+      angelusHour: 12,
+      monthlyPrayerHour: null,
+    };
   }
 
   private loadOrCreateDeviceId(): string {

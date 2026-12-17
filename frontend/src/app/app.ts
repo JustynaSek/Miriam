@@ -47,9 +47,9 @@ export class App {
     this.markOnboardingDone();
   }
 
-  protected openRemindersFromWelcome(): void {
+  protected navigateFromWelcome(path: string): void {
     this.closeWelcome();
-    void this.router.navigate(['/powiadomienia']);
+    void this.router.navigateByUrl(path);
   }
 
   protected reloadForUpdate(): void {

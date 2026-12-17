@@ -1,0 +1,116 @@
+@if (prayer(); as current) {
+  <article class="card prayer-card">
+    <div class="prayer-header">
+      <span class="badge badge--accent">Diakonia modlitewna · {{ current.month_label }}</span>
+      <span class="prayer-date">{{ todayLabel() }}</span>
+    </div>
+
+    <h1 class="prayer-title">{{ current.title }}</h1>
+
+    @if (current.intention) {
+      <p class="intention">{{ current.intention }}</p>
+    }
+
+    <div class="prose prayer-body" [innerHTML]="current.body_markdown | safeMarkdown"></div>
+
+    @if (current.closing_invocation) {
+      <blockquote class="invocation-box">
+        <p>{{ current.closing_invocation }}</p>
+      </blockquote>
+    }
+
+    <div class="prayer-action">
+      <button
+        type="button"
+        class="btn btn--full"
+        [class.btn--success]="isDoneToday()"
+        [class.btn--primary]="!isDoneToday()"
+        (click)="toggleToday()"
+      >
+        @if (isDoneToday()) {
+          <span>✓ Odmówiona dziś</span>
+        } @else {
+          <span>Oznacz jako odmówioną dziś</span>
+        }
+      </button>
+
+      @if (canSnoozeToday()) {
+        <button
+          type="button"
+          class="btn btn--full snooze-btn"
+          [class.snooze-btn--scheduled]="activeSnooze() !== null"
+          [disabled]="snoozeBusy() || activeSnooze() !== null"
+          (click)="snoozeOneHour()"
+        >
+          @if (activeSnoozeLabel(); as snoozeHour) {
+            ✓ Przypomnienie ustawione na {{ snoozeHour }}
+          } @else if (snoozeBusy()) {
+            Ustawiam przypomnienie…
+          } @else {
+            Przypomnij za godzinę
+          }
+        </button>
+      }
+
+      @if (snoozeError(); as err) {
+        <p class="feedback feedback--err" role="alert">{{ err }}</p>
+      }
+    </div>
+  </article>
+
+  <section class="section">
+    <div class="card reminder-card">
+      <div class="reminder-card__head">
+        <h2 class="reminder-card__title">Codzienne przypomnienie</h2>
+        @if (progress.pushEnabled() && progress.monthlyPrayerHour() !== null) {
+          <span class="badge badge--success">
+            {{ formatHour(progress.monthlyPrayerHour()!) }}
+          </span>
+        }
+      </div>
+
+      <p class="muted">
+        Opcjonalne przypomnienie tylko o modlitwie miesiąca — możesz je w dowolnej chwili włączyć
+        lub wyłączyć.
+      </p>
+
+      <label class="field">
+        <span>Godzina przypomnienia</span>
+        <select
+          [(ngModel)]="selectedHour"
+          (ngModelChange)="onHourChange()"
+          [disabled]="push.busy()"
+        >
+          <option [ngValue]="null">Wyłączone</option>
+          @for (h of allHours; track h) {
+            <option [ngValue]="h">{{ formatHour(h) }}</option>
+          }
+        </select>
+      </label>
+
+      @if (!progress.pushEnabled()) {
+        <button
+          type="button"
+          class="btn btn--primary"
+          [disabled]="push.busy() || selectedHour === null"
+          (click)="enableMonthlyReminder()"
+        >
+          Włącz przypomnienie
+        </button>
+      }
+
+      @if (reminderSaved(); as msg) {
+        <p class="feedback feedback--ok" role="status">{{ msg }}</p>
+      }
+      @if (push.errorMessage(); as err) {
+        <p class="feedback feedback--err" role="alert">{{ err }}</p>
+      }
+      @if (push.requiresIosHomeScreenInstall) {
+        <p class="hint">
+          <strong>iPhone / iPad:</strong> powiadomienia działają po dodaniu aplikacji na ekran
+          (Safari → <em>Udostępnij ↑</em> → <em>Do ekranu początkowego</em>).
+        </p>
+      }
+    </div>
+  </section>
+}

@@ -14,11 +14,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from miriam_backend.db.models import DailyReadingRow, PushSubscriptionRow
+from miriam_backend.services.monthly_prayer_service import get_current_monthly_prayer
 
 logger = logging.getLogger(__name__)
 
 ReminderSlot = Literal["morning", "evening", "snooze"]
-ReadStatusKind = Literal["reading", "angelus"]
+ReadStatusKind = Literal["reading", "angelus", "monthly_prayer"]
 TestPushStatus = Literal["sent", "not_found", "deactivated"]
 
 # Keep Web Push queued up to 4 hours if the phone is offline or in Android Doze mode,
@@ -118,6 +119,7 @@ class PushSubscriptionUpsert(BaseModel):
     morning_hour: int | None = Field(default=8, ge=0, le=23)
     evening_hour: int | None = Field(default=20, ge=0, le=23)
     angelus_hour: int | None = Field(default=12, ge=0, le=23)
+    monthly_prayer_hour: int | None = Field(default=None, ge=0, le=23)
     timezone: str = Field(default="Europe/Warsaw", min_length=1, max_length=64)
 
     @field_validator("timezone")
@@ -139,13 +141,17 @@ class PushSubscriptionInfo(BaseModel):
     morning_hour: int | None
     evening_hour: int | None
     angelus_hour: int | None
+    monthly_prayer_hour: int | None = None
     timezone: str
     last_read_date: date | None
     last_angelus_date: date | None
+    last_monthly_prayer_date: date | None = None
     snooze_date: date | None = None
     snooze_hour: int | None = None
     angelus_snooze_date: date | None = None
     angelus_snooze_hour: int | None = None
+    monthly_prayer_snooze_date: date | None = None
+    monthly_prayer_snooze_hour: int | None = None
     is_active: bool
 
 
@@ -186,6 +192,7 @@ class PushDispatchSummary(BaseModel):
     checked_subscriptions: int
     sent_count: int
     angelus_sent_count: int = 0
+    monthly_prayer_sent_count: int = 0
     skipped_already_read: int
     skipped_no_reading: int
     deactivated_count: int
@@ -198,13 +205,17 @@ def _row_to_info(row: PushSubscriptionRow) -> PushSubscriptionInfo:
         morning_hour=row.morning_hour,
         evening_hour=row.evening_hour,
         angelus_hour=row.angelus_hour,
+        monthly_prayer_hour=row.monthly_prayer_hour,
         timezone=row.timezone,
         last_read_date=row.last_read_date,
         last_angelus_date=row.last_angelus_date,
+        last_monthly_prayer_date=row.last_monthly_prayer_date,
         snooze_date=row.snooze_date,
         snooze_hour=row.snooze_hour,
         angelus_snooze_date=row.angelus_snooze_date,
         angelus_snooze_hour=row.angelus_snooze_hour,
+        monthly_prayer_snooze_date=row.monthly_prayer_snooze_date,
+        monthly_prayer_snooze_hour=row.monthly_prayer_snooze_hour,
         is_active=row.is_active,
     )
 
@@ -237,6 +248,7 @@ async def upsert_subscription(
             morning_hour=payload.morning_hour,
             evening_hour=payload.evening_hour,
             angelus_hour=payload.angelus_hour,
+            monthly_prayer_hour=payload.monthly_prayer_hour,
             timezone=payload.timezone,
             is_active=True,
             created_at=now,
@@ -247,6 +259,10 @@ async def upsert_subscription(
         morning_changed = row.morning_hour != payload.morning_hour
         evening_changed = row.evening_hour != payload.evening_hour
         angelus_changed = row.angelus_hour != payload.angelus_hour
+        monthly_hour_provided = "monthly_prayer_hour" in payload.model_fields_set
+        monthly_changed = (
+            monthly_hour_provided and row.monthly_prayer_hour != payload.monthly_prayer_hour
+        )
 
         row.endpoint = payload.endpoint
         row.p256dh = payload.keys.p256dh
@@ -254,6 +270,8 @@ async def upsert_subscription(
         row.morning_hour = payload.morning_hour
         row.evening_hour = payload.evening_hour
         row.angelus_hour = payload.angelus_hour
+        if monthly_hour_provided:
+            row.monthly_prayer_hour = payload.monthly_prayer_hour
         row.timezone = payload.timezone
         row.is_active = True
         row.updated_at = now
@@ -265,6 +283,8 @@ async def upsert_subscription(
             row.last_notified_slot = None
         if angelus_changed:
             row.last_angelus_notified_date = None
+        if monthly_changed:
+            row.last_monthly_prayer_notified_date = None
 
     await session.commit()
     return _row_to_info(row)
@@ -312,6 +332,18 @@ async def update_read_status(
                 row.angelus_snooze_hour = None
         elif row.last_angelus_date == update.read_date:
             row.last_angelus_date = None
+    elif update.kind == "monthly_prayer":
+        if update.is_read:
+            if (
+                row.last_monthly_prayer_date is None
+                or update.read_date >= row.last_monthly_prayer_date
+            ):
+                row.last_monthly_prayer_date = update.read_date
+            if row.monthly_prayer_snooze_date == update.read_date:
+                row.monthly_prayer_snooze_date = None
+                row.monthly_prayer_snooze_hour = None
+        elif row.last_monthly_prayer_date == update.read_date:
+            row.last_monthly_prayer_date = None
     else:
         if update.is_read:
             if row.last_read_date is None or update.read_date >= row.last_read_date:
@@ -359,6 +391,9 @@ async def snooze_reminder(
     if kind == "angelus":
         row.angelus_snooze_date = target_local.date()
         row.angelus_snooze_hour = target_local.hour
+    elif kind == "monthly_prayer":
+        row.monthly_prayer_snooze_date = target_local.date()
+        row.monthly_prayer_snooze_hour = target_local.hour
     else:
         row.snooze_date = target_local.date()
         row.snooze_hour = target_local.hour
@@ -456,6 +491,46 @@ def _build_angelus_notification_payload(
     }
 
 
+def _build_monthly_prayer_notification_payload(
+    local_date: date,
+    *,
+    prayer_title: str,
+    is_snooze: bool = False,
+) -> dict[str, Any]:
+    """Build a Web Push payload for the monthly prayer opening `/diakonia-modlitewna`."""
+    body = (
+        f"Wracamy do modlitwy miesiąca: „{prayer_title}”."
+        if is_snooze
+        else f"Modlitwa miesiąca: „{prayer_title}” — kliknij, aby otworzyć treść."
+    )
+    suffix = "snooze" if is_snooze else "daily"
+    return {
+        "notification": {
+            "title": "Diakonia modlitewna — modlitwa miesiąca",
+            "body": body,
+            "icon": "/icons/icon-192x192.png",
+            "badge": "/icons/icon-96x96.png",
+            "tag": f"miriam-monthly-prayer-{local_date.isoformat()}-{suffix}",
+            "renotify": True,
+            "actions": [{"action": "snooze", "title": "Za godzinę"}],
+            "data": {
+                "date": local_date.isoformat(),
+                "kind": "monthly_prayer",
+                "onActionClick": {
+                    "default": {
+                        "operation": "navigateLastFocusedOrOpen",
+                        "url": "/diakonia-modlitewna",
+                    },
+                    "snooze": {
+                        "operation": "navigateLastFocusedOrOpen",
+                        "url": "/diakonia-modlitewna?snooze=1",
+                    },
+                },
+            },
+        }
+    }
+
+
 def _match_reminder_slot(
     sub: PushSubscriptionRow,
     local_date: date,
@@ -488,8 +563,10 @@ async def dispatch_due_reminders(
     ).all()
 
     reading_cache: dict[date, DailyReadingRow | None] = {}
+    monthly_prayer_title_cache: str | None = None
     sent_count = 0
     angelus_sent_count = 0
+    monthly_prayer_sent_count = 0
     skipped_already_read = 0
     skipped_no_reading = 0
     deactivated_count = 0
@@ -605,22 +682,78 @@ async def dispatch_due_reminders(
                     sent_count += 1
                     angelus_sent_count += 1
 
+        # 3) Optional monthly prayer ministry reminder (only for opted-in devices)
+        monthly_snooze_due = (
+            sub.monthly_prayer_snooze_date == local_date
+            and sub.monthly_prayer_snooze_hour == local_now.hour
+        )
+        monthly_regular_due = (
+            sub.monthly_prayer_hour is not None
+            and sub.monthly_prayer_hour == local_now.hour
+            and sub.last_monthly_prayer_notified_date != local_date
+        )
+        if sub.is_active and (monthly_snooze_due or monthly_regular_due):
+            if sub.last_monthly_prayer_date == local_date:
+                if monthly_snooze_due:
+                    sub.monthly_prayer_snooze_date = None
+                    sub.monthly_prayer_snooze_hour = None
+                skipped_already_read += 1
+            else:
+                if monthly_prayer_title_cache is None:
+                    monthly_prayer = await get_current_monthly_prayer(session)
+                    monthly_prayer_title_cache = monthly_prayer.title
+                monthly_payload = _build_monthly_prayer_notification_payload(
+                    local_date,
+                    prayer_title=monthly_prayer_title_cache,
+                    is_snooze=monthly_snooze_due,
+                )
+                try:
+                    await sender.send(
+                        endpoint=sub.endpoint,
+                        p256dh=sub.p256dh,
+                        auth=sub.auth,
+                        payload=monthly_payload,
+                    )
+                except PushDeliveryError as exc:
+                    logger.warning(
+                        "Web Push monthly prayer delivery failed for device=%s status=%s: %s",
+                        sub.device_id,
+                        exc.status_code,
+                        exc,
+                    )
+                    if exc.status_code in (404, 410):
+                        sub.is_active = False
+                        sub.updated_at = current_utc
+                        deactivated_count += 1
+                    else:
+                        failed_count += 1
+                else:
+                    sub.last_monthly_prayer_notified_date = local_date
+                    if monthly_snooze_due:
+                        sub.monthly_prayer_snooze_date = None
+                        sub.monthly_prayer_snooze_hour = None
+                    sub.updated_at = current_utc
+                    sent_count += 1
+                    monthly_prayer_sent_count += 1
+
     await session.commit()
     summary = PushDispatchSummary(
         checked_subscriptions=len(subs),
         sent_count=sent_count,
         angelus_sent_count=angelus_sent_count,
+        monthly_prayer_sent_count=monthly_prayer_sent_count,
         skipped_already_read=skipped_already_read,
         skipped_no_reading=skipped_no_reading,
         deactivated_count=deactivated_count,
         failed_count=failed_count,
     )
     logger.info(
-        "Web Push dispatch complete: checked=%d sent=%d angelus=%d skipped_read=%d "
-        "skipped_no_reading=%d deactivated=%d failed=%d",
+        "Web Push dispatch complete: checked=%d sent=%d angelus=%d monthly_prayer=%d "
+        "skipped_read=%d skipped_no_reading=%d deactivated=%d failed=%d",
         summary.checked_subscriptions,
         summary.sent_count,
         summary.angelus_sent_count,
+        summary.monthly_prayer_sent_count,
         summary.skipped_already_read,
         summary.skipped_no_reading,
         summary.deactivated_count,

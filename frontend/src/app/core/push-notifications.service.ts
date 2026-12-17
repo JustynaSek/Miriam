@@ -132,6 +132,7 @@ export class PushNotificationsService {
           morning_hour: this.progress.morningHour(),
           evening_hour: this.progress.eveningHour(),
           angelus_hour: this.progress.angelusHour(),
+          monthly_prayer_hour: this.progress.monthlyPrayerHour(),
           timezone,
         }),
       );
@@ -318,6 +319,114 @@ export class PushNotificationsService {
         this.errorMessage.set(message);
       }
       return false;
+    }
+  }
+
+  /**
+   * Enable or update the optional daily reminder for the monthly prayer (Diakonia Modlitewna).
+   * If main push notifications are not yet enabled, subscribes cleanly inside the user click gesture
+   * without turning on reading/Angelus reminders the user didn't ask for.
+   */
+  async setMonthlyPrayerReminder(hour: number | null): Promise<boolean> {
+    this.errorMessage.set(null);
+    this.statusMessage.set(null);
+
+    if (this.requiresIosHomeScreenInstall) {
+      this.errorMessage.set(
+        'Na iPhonie powiadomienia działają dopiero po zainstalowaniu aplikacji: otwórz stronę w Safari, kliknij „Udostępnij” → „Do ekranu początkowego” i uruchom aplikację z nowej ikony.',
+      );
+      return false;
+    }
+
+    if (!this.isSupported || !this.swPush) {
+      this.errorMessage.set(
+        'Powiadomienia Web Push działają w wersji produkcyjnej PWA (po zainstalowaniu przez HTTPS).',
+      );
+      return false;
+    }
+
+    if (hour === null && !this.progress.pushEnabled()) {
+      this.progress.setMonthlyPrayerHour(null);
+      return true;
+    }
+
+    if (Notification.permission === 'denied') {
+      this.errorMessage.set(
+        'Powiadomienia są zablokowane dla tej aplikacji. Włącz je w ustawieniach telefonu lub przeglądarki.',
+      );
+      return false;
+    }
+
+    const wasAlreadyEnabled = this.progress.pushEnabled();
+    if (!wasAlreadyEnabled) {
+      this.busy.set(true);
+    }
+    this.saveState.set('saving');
+
+    try {
+      if (Notification.permission === 'default') {
+        const permission = await Notification.requestPermission();
+        if (permission !== 'granted') {
+          this.saveState.set('error');
+          this.errorMessage.set(
+            'Nie udzielono zgody na powiadomienia. Możesz to zmienić w ustawieniach telefonu.',
+          );
+          return false;
+        }
+      }
+
+      let subscription = await firstValueFrom(this.swPush.subscription);
+      if (!subscription) {
+        const publicKey = await this.getVapidPublicKey();
+        subscription = await this.swPush.requestSubscription({
+          serverPublicKey: publicKey,
+        });
+      }
+
+      const json = subscription.toJSON();
+      const endpoint = json.endpoint;
+      const p256dh = json.keys?.['p256dh'];
+      const auth = json.keys?.['auth'];
+      if (!endpoint || !p256dh || !auth) {
+        throw new Error('Przeglądarka zwróciła niekompletną subskrypcję Web Push.');
+      }
+
+      const morning = wasAlreadyEnabled ? this.progress.morningHour() : null;
+      const evening = wasAlreadyEnabled ? this.progress.eveningHour() : null;
+      const angelus = wasAlreadyEnabled ? this.progress.angelusHour() : null;
+      const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Warsaw';
+
+      await firstValueFrom(
+        this.api.upsertPushSubscription(this.progress.deviceId, {
+          endpoint,
+          keys: { p256dh, auth },
+          morning_hour: morning,
+          evening_hour: evening,
+          angelus_hour: angelus,
+          monthly_prayer_hour: hour,
+          timezone,
+        }),
+      );
+
+      this.lastSyncedFingerprint = `${endpoint}|${p256dh}|${auth}`;
+      if (!wasAlreadyEnabled) {
+        this.progress.setPushState(true, morning, evening, angelus);
+      }
+      this.progress.setMonthlyPrayerHour(hour);
+      this.saveState.set('saved');
+      return true;
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Nie udało się zapisać przypomnienia. Spróbuj ponownie.';
+      this.saveState.set('error');
+      this.errorMessage.set(message);
+      return false;
+    } finally {
+      if (!wasAlreadyEnabled) {
+        this.busy.set(false);
+      }
     }
   }
 

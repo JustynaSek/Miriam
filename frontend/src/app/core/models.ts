@@ -8,7 +8,7 @@ export type DayOfWeek =
 
 export type BulletinKind = 'formation' | 'announcements_only';
 export type TodayStatus = 'reading' | 'wednesday_meeting' | 'announcements_only' | 'no_data';
-export type ReadStatusKind = 'reading' | 'angelus';
+export type ReadStatusKind = 'reading' | 'angelus' | 'monthly_prayer';
 export type FontSizeScale = 'sm' | 'md' | 'lg' | 'xl';
 export type ThemeMode = 'light' | 'dark';
 
@@ -116,6 +116,7 @@ export interface PushSubscriptionPayload {
   morning_hour: number | null;
   evening_hour: number | null;
   angelus_hour: number | null;
+  monthly_prayer_hour?: number | null;
   timezone: string;
 }
 
@@ -124,10 +125,21 @@ export interface PushSubscriptionInfo {
   morning_hour: number | null;
   evening_hour: number | null;
   angelus_hour: number | null;
+  monthly_prayer_hour?: number | null;
   timezone: string;
   last_read_date: string | null;
   last_angelus_date: string | null;
+  last_monthly_prayer_date?: string | null;
   is_active: boolean;
+}
+
+export interface MonthlyPrayer {
+  month_key: string;
+  month_label: string;
+  title: string;
+  intention: string | null;
+  body_markdown: string;
+  closing_invocation: string | null;
 }
 
 const PL_DATE_FORMATTER = new Intl.DateTimeFormat('pl-PL', {

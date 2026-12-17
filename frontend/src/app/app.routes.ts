@@ -31,6 +31,14 @@ export const routes: Routes = [
     title: 'Kontakt i Pogotowie · Biuletyn Miriam',
   },
   {
+    path: 'diakonia-modlitewna',
+    loadComponent: () =>
+      import('./features/monthly-prayer/monthly-prayer-page').then(
+        (m) => m.MonthlyPrayerPageComponent,
+      ),
+    title: 'Diakonia modlitewna · Biuletyn Miriam',
+  },
+  {
     path: 'powiadomienia',
     loadComponent: () =>
       import('./features/progress/progress-page').then((m) => m.ProgressPageComponent),

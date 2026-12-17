@@ -104,16 +104,21 @@ class PushSubscriptionRow(Base):
     morning_hour: Mapped[int | None] = mapped_column(Integer, nullable=True)
     evening_hour: Mapped[int | None] = mapped_column(Integer, nullable=True)
     angelus_hour: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    monthly_prayer_hour: Mapped[int | None] = mapped_column(Integer, nullable=True)
     timezone: Mapped[str] = mapped_column(String(64), default="Europe/Warsaw")
     last_read_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     last_notified_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     last_notified_slot: Mapped[str | None] = mapped_column(String(16), nullable=True)
     last_angelus_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     last_angelus_notified_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    last_monthly_prayer_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    last_monthly_prayer_notified_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     snooze_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     snooze_hour: Mapped[int | None] = mapped_column(Integer, nullable=True)
     angelus_snooze_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     angelus_snooze_hour: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    monthly_prayer_snooze_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    monthly_prayer_snooze_hour: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(
@@ -144,6 +149,24 @@ class CommunityInfoRow(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False, default=1)
     source_issue_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
     payload: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_utcnow,
+        onupdate=_utcnow,
+    )
+
+
+class MonthlyPrayerRow(Base):
+    """Monthly prayer for the prayer ministry (Diakonia Modlitewna), updated once a month."""
+
+    __tablename__ = "monthly_prayers"
+
+    month_key: Mapped[str] = mapped_column(String(7), primary_key=True)  # YYYY-MM
+    month_label: Mapped[str] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(String(255))
+    intention: Mapped[str | None] = mapped_column(Text, nullable=True)
+    body_markdown: Mapped[str] = mapped_column(Text)
+    closing_invocation: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=_utcnow,

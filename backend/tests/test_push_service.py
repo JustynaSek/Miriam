@@ -483,3 +483,81 @@ async def test_angelus_one_time_snooze_fires_even_on_wednesday_and_clears_on_don
     wed_14 = datetime(2026, 12, 9, 13, 1, tzinfo=UTC)
     third = await dispatch_due_reminders(db_session, sender, now_utc=wed_14)
     assert third.angelus_sent_count == 0
+
+
+async def test_monthly_prayer_opt_in_push_snooze_and_preserves_hour_on_main_upsert(
+    db_session: AsyncSession,
+) -> None:
+    await upsert_subscription(
+        db_session,
+        device_id="device-prayer-ministry",
+        payload=PushSubscriptionUpsert(
+            endpoint="https://push.example/monthly",
+            keys=PushSubscriptionKeys(p256dh="p256dh-key", auth="auth-secret"),
+            morning_hour=8,
+            evening_hour=20,
+            angelus_hour=12,
+            monthly_prayer_hour=15,
+            timezone="Europe/Warsaw",
+        ),
+    )
+
+    # Updating main hours WITHOUT passing monthly_prayer_hour must preserve 15!
+    updated = await upsert_subscription(
+        db_session,
+        device_id="device-prayer-ministry",
+        payload=_make_sub("https://push.example/monthly", morning=9, evening=20, angelus=12),
+    )
+    assert updated.morning_hour == 9
+    assert updated.monthly_prayer_hour == 15
+
+    sender = FakePushSender()
+    # 15:01 Warsaw -> monthly prayer push fires with /diakonia-modlitewna URL
+    at_15 = datetime(2026, 12, 9, 14, 1, tzinfo=UTC)
+    first = await dispatch_due_reminders(db_session, sender, now_utc=at_15)
+    assert first.monthly_prayer_sent_count == 1
+    assert (
+        sender.sent[0][1]["notification"]["data"]["onActionClick"]["default"]["url"]
+        == "/diakonia-modlitewna"
+    )
+    assert (
+        sender.sent[0][1]["notification"]["data"]["onActionClick"]["snooze"]["url"]
+        == "/diakonia-modlitewna?snooze=1"
+    )
+
+    # Snooze monthly prayer at 15:10 -> 16:00, then verify 16:01 fires and clears snooze
+    snooze = await snooze_reminder(
+        db_session,
+        device_id="device-prayer-ministry",
+        hours=1,
+        kind="monthly_prayer",
+        now_utc=datetime(2026, 12, 9, 14, 10, tzinfo=UTC),
+    )
+    assert snooze is not None
+    assert snooze.kind == "monthly_prayer"
+    assert snooze.snooze_hour == 16
+
+    at_16 = datetime(2026, 12, 9, 15, 1, tzinfo=UTC)
+    second = await dispatch_due_reminders(db_session, sender, now_utc=at_16)
+    assert second.monthly_prayer_sent_count == 1
+
+    # Snooze again -> mark done -> must skip
+    await snooze_reminder(
+        db_session,
+        device_id="device-prayer-ministry",
+        hours=1,
+        kind="monthly_prayer",
+        now_utc=datetime(2026, 12, 9, 15, 15, tzinfo=UTC),
+    )
+    await update_read_status(
+        db_session,
+        device_id="device-prayer-ministry",
+        update=ReadStatusUpdate(
+            read_date=date(2026, 12, 9),
+            is_read=True,
+            kind="monthly_prayer",
+        ),
+    )
+    at_17 = datetime(2026, 12, 9, 16, 1, tzinfo=UTC)
+    third = await dispatch_due_reminders(db_session, sender, now_utc=at_17)
+    assert third.monthly_prayer_sent_count == 0
