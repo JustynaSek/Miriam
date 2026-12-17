@@ -49,15 +49,22 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 36px;
-  height: 36px;
-  padding: 0 0.5rem;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 0.45rem;
   border: 1px solid var(--border);
   border-radius: 9px;
   background: var(--bg-page);
   color: var(--text-primary);
+  text-decoration: none;
   font-size: 0.85rem;
   font-weight: 700;
+
+  &--active {
+    border-color: var(--accent);
+    background: var(--bg-accent-soft);
+    color: var(--accent);
+  }
 
   &:disabled {
     opacity: 0.35;

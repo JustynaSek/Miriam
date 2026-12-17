@@ -28,6 +28,12 @@ from miriam_backend.services.content_service import (
     get_today_payload,
     get_upcoming_calendar,
 )
+from miriam_backend.services.monthly_prayer_service import (
+    MonthlyPrayerPayload,
+    MonthlyPrayerUpsert,
+    get_current_monthly_prayer,
+    upsert_monthly_prayer,
+)
 from miriam_backend.services.push_service import (
     PushDeliveryError,
     PushDispatchSummary,
@@ -136,6 +142,28 @@ async def read_contact(
             detail="Community contact info has not been synchronized yet.",
         )
     return info
+
+
+@router.get("/monthly-prayer", response_model=MonthlyPrayerPayload, tags=["content"])
+async def read_monthly_prayer(
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> MonthlyPrayerPayload:
+    """Return the current monthly prayer for Diakonia Modlitewna."""
+    return await get_current_monthly_prayer(session)
+
+
+@router.put(
+    "/internal/monthly-prayer",
+    response_model=MonthlyPrayerPayload,
+    dependencies=[Depends(verify_sync_api_key)],
+    tags=["internal"],
+)
+async def put_monthly_prayer(
+    payload: MonthlyPrayerUpsert,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> MonthlyPrayerPayload:
+    """Create or replace the monthly prayer for Diakonia Modlitewna (YYYY-MM)."""
+    return await upsert_monthly_prayer(session, payload)
 
 
 @router.get(

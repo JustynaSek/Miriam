@@ -8,7 +8,7 @@ import { Component, HostListener, output } from '@angular/core';
 })
 export class WelcomeModalComponent {
   readonly closed = output<void>();
-  readonly goToReminders = output<void>();
+  readonly navigate = output<string>();
 
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
@@ -19,5 +19,9 @@ export class WelcomeModalComponent {
     if (event.target === event.currentTarget) {
       this.closed.emit();
     }
+  }
+
+  protected go(path: string): void {
+    this.navigate.emit(path);
   }
 }

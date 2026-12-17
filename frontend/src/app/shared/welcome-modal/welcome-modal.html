@@ -25,41 +25,64 @@
     </div>
 
     <ul class="guide-list">
-      <li class="guide-item">
-        <span class="guide-icon" aria-hidden="true">📖</span>
-        <div>
-          <strong>Dzisiaj</strong>
-          <p>Codzienne rozważanie z bieżącego biuletynu, własne prywatne notatki i odhaczanie przeczytanych dni.</p>
-        </div>
+      <li>
+        <button type="button" class="guide-link" (click)="go('/')">
+          <span class="guide-icon" aria-hidden="true">📖</span>
+          <span class="guide-text">
+            <strong>Dzisiaj</strong>
+            <span>Codzienne rozważanie z bieżącego biuletynu, prywatne notatki i odhaczanie dni.</span>
+          </span>
+          <span class="guide-arrow" aria-hidden="true">→</span>
+        </button>
       </li>
 
-      <li class="guide-item">
-        <span class="guide-icon" aria-hidden="true">🔔</span>
-        <div>
-          <strong>Anioł Pański</strong>
-          <p>Treść modlitwy (także na Okres Wielkanocny) zawsze pod ręką — działa również bez internetu.</p>
-        </div>
+      <li>
+        <button type="button" class="guide-link" (click)="go('/aniol-panski')">
+          <span class="guide-icon" aria-hidden="true">🔔</span>
+          <span class="guide-text">
+            <strong>Anioł Pański</strong>
+            <span>Treść modlitwy (także na Okres Wielkanocny) zawsze pod ręką, również bez internetu.</span>
+          </span>
+          <span class="guide-arrow" aria-hidden="true">→</span>
+        </button>
       </li>
 
-      <li class="guide-item">
-        <span class="guide-icon" aria-hidden="true">📅</span>
-        <div>
-          <strong>Ogłoszenia i Kontakt</strong>
-          <p>Aktualności ze strony, spotkania z dodawaniem do kalendarza oraz szybki SMS do Pogotowia Modlitewnego.</p>
-        </div>
+      <li>
+        <button type="button" class="guide-link" (click)="go('/ogloszenia')">
+          <span class="guide-icon" aria-hidden="true">📅</span>
+          <span class="guide-text">
+            <strong>Ogłoszenia i spotkania</strong>
+            <span>Aktualności ze strony oraz kalendarz spotkań z dodawaniem do kalendarza.</span>
+          </span>
+          <span class="guide-arrow" aria-hidden="true">→</span>
+        </button>
+      </li>
+
+      <li>
+        <button type="button" class="guide-link" (click)="go('/kontakt')">
+          <span class="guide-icon" aria-hidden="true">💬</span>
+          <span class="guide-text">
+            <strong>Kontakt i Pogotowie Modlitewne</strong>
+            <span>Szybki SMS do Pogotowia Modlitewnego, liderzy i animatorzy diakonii.</span>
+          </span>
+          <span class="guide-arrow" aria-hidden="true">→</span>
+        </button>
       </li>
     </ul>
 
-    <div class="reminder-callout">
-      <strong>Codzienne powiadomienia</strong>
-      <p>
-        W zakładce <strong>Powiadomienia</strong> możesz włączyć przypomnienia o czytaniu biuletynu
-        oraz modlitwie Anioł Pański o wybranych przez siebie godzinach.
-      </p>
-    </div>
+    <button type="button" class="reminder-callout" (click)="go('/powiadomienia')">
+      <span class="reminder-callout__body">
+        <strong>Codzienne powiadomienia</strong>
+        <span>
+          W zakładce <strong>Powiadomienia</strong> możesz włączyć przypomnienia o czytaniu
+          biuletynu oraz modlitwie Anioł Pański o wybranych przez siebie godzinach.
+        </span>
+      </span>
+      <span class="guide-arrow" aria-hidden="true">→</span>
+    </button>
 
     <div class="modal-actions">
-      <button type="button" class="btn btn--primary btn--full" (click)="goToReminders.emit()">
+      <button type="button" class="btn btn--primary btn--full" (click)="go('/powiadomienia')">
         Włącz powiadomienia →
       </button>
       <button type="button" class="btn btn--full" (click)="closed.emit()">

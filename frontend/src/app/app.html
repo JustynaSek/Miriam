@@ -46,6 +46,17 @@
           </svg>
         }
       </button>
+      <a
+        class="icon-btn"
+        routerLink="/diakonia-modlitewna"
+        routerLinkActive="icon-btn--active"
+        aria-label="Diakonia modlitewna — modlitwa miesiąca"
+        title="Diakonia modlitewna"
+      >
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4L12 2z" />
+        </svg>
+      </a>
       <button
         type="button"
         class="icon-btn"
@@ -119,7 +130,7 @@
 @if (showWelcome()) {
   <app-welcome-modal
     (closed)="closeWelcome()"
-    (goToReminders)="openRemindersFromWelcome()"
+    (navigate)="navigateFromWelcome($event)"
   />
 }
 

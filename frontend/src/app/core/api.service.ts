@@ -7,6 +7,7 @@ import {
   Bulletin,
   CalendarEvent,
   CommunityInfo,
+  MonthlyPrayer,
   NewsPost,
   PushSubscriptionInfo,
   PushSubscriptionPayload,
@@ -46,6 +47,10 @@ export class ApiService {
 
   getContact(): Observable<CommunityInfo> {
     return this.http.get<CommunityInfo>(`${this.baseUrl}/api/contact`);
+  }
+
+  getMonthlyPrayer(): Observable<MonthlyPrayer> {
+    return this.http.get<MonthlyPrayer>(`${this.baseUrl}/api/monthly-prayer`);
   }
 
   getVapidPublicKey(): Observable<{ public_key: string }> {
