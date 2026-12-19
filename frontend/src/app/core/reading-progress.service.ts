@@ -2,7 +2,7 @@ import { computed, effect, inject, Injectable, signal } from '@angular/core';
 import { catchError, EMPTY } from 'rxjs';
 
 import { ApiService } from './api.service';
-import { FontSizeScale, ThemeMode, todayLocalIsoDate } from './models';
+import { CustomPushReminder, FontSizeScale, ThemeMode, todayLocalIsoDate } from './models';
 
 const STORAGE_KEYS = {
   readDates: 'miriam.readDates.v1',
@@ -13,6 +13,7 @@ const STORAGE_KEYS = {
   fontSize: 'miriam.fontSize.v1',
   deviceId: 'miriam.deviceId.v1',
   pushPrefs: 'miriam.pushPrefs.v1',
+  customReminders: 'miriam.customReminders.v1',
   snooze: 'miriam.snooze.v1',
   angelusSnooze: 'miriam.angelusSnooze.v1',
   monthlyPrayerSnooze: 'miriam.monthlyPrayerSnooze.v1',
@@ -73,6 +74,11 @@ export class ReadingProgressService {
   readonly eveningHour = signal<number | null>(this.initialPush.eveningHour);
   readonly angelusHour = signal<number | null>(this.initialPush.angelusHour);
   readonly monthlyPrayerHour = signal<number | null>(this.initialPush.monthlyPrayerHour);
+
+  private readonly _customReminders = signal<readonly CustomPushReminder[]>(
+    this.loadCustomReminders(),
+  );
+  readonly customReminders = this._customReminders.asReadonly();
 
   private readonly _activeSnooze = signal<StoredSnooze | null>(this.loadSnooze(STORAGE_KEYS.snooze));
   readonly activeSnooze = this._activeSnooze.asReadonly();
@@ -267,7 +273,24 @@ export class ReadingProgressService {
       this.clearAngelusSnooze();
       this.clearMonthlyPrayerSnooze();
       this.monthlyPrayerHour.set(null);
+      this.setCustomReminders([]);
     }
+  }
+
+  setCustomReminders(reminders: readonly CustomPushReminder[]): void {
+    const sorted = [...reminders].sort((a, b) => a.hour - b.hour || a.id - b.id);
+    this._customReminders.set(sorted);
+    this.safeSetItem(STORAGE_KEYS.customReminders, JSON.stringify(sorted));
+  }
+
+  upsertCustomReminderLocal(reminder: CustomPushReminder): void {
+    const next = this._customReminders().filter((item) => item.id !== reminder.id);
+    next.push(reminder);
+    this.setCustomReminders(next);
+  }
+
+  removeCustomReminderLocal(reminderId: number): void {
+    this.setCustomReminders(this._customReminders().filter((item) => item.id !== reminderId));
   }
 
   setMonthlyPrayerHour(hour: number | null): void {
@@ -468,6 +491,31 @@ export class ReadingProgressService {
       // Ignore malformed storage values
     }
     return null;
+  }
+
+  private loadCustomReminders(): CustomPushReminder[] {
+    const raw = this.safeGetItem(STORAGE_KEYS.customReminders);
+    if (!raw) {
+      return [];
+    }
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed
+          .filter(
+            (item): item is CustomPushReminder =>
+              Boolean(item) &&
+              typeof item === 'object' &&
+              typeof (item as CustomPushReminder).id === 'number' &&
+              typeof (item as CustomPushReminder).label === 'string' &&
+              typeof (item as CustomPushReminder).hour === 'number',
+          )
+          .sort((a, b) => a.hour - b.hour || a.id - b.id);
+      }
+    } catch {
+      // Ignore malformed storage values
+    }
+    return [];
   }
 
   private safeGetItem(key: string): string | null {

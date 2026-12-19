@@ -14,14 +14,22 @@ class MockPushNotificationsService {
   readonly requiresIosHomeScreenInstall = false;
   readonly isSupported = true;
   readonly busy = signal(false);
+  readonly customBusy = signal(false);
   readonly saveState = signal<'idle' | 'saving' | 'saved' | 'error'>('idle');
   readonly statusMessage = signal<string | null>(null);
   readonly errorMessage = signal<string | null>(null);
+  readonly customErrorMessage = signal<string | null>(null);
 
   prefetchVapidKey = jasmine.createSpy('prefetchVapidKey');
+  loadCustomReminders = jasmine.createSpy('loadCustomReminders').and.resolveTo(undefined);
   clearFeedback = jasmine.createSpy('clearFeedback');
   enableOrUpdate = jasmine.createSpy('enableOrUpdate').and.resolveTo(undefined);
   updateHours = jasmine.createSpy('updateHours').and.resolveTo(true);
+  addCustomReminder = jasmine
+    .createSpy('addCustomReminder')
+    .and.callFake(async (label: string, hour: number) => ({ id: 1, label, hour }));
+  updateCustomReminderHour = jasmine.createSpy('updateCustomReminderHour').and.resolveTo(true);
+  deleteCustomReminder = jasmine.createSpy('deleteCustomReminder').and.resolveTo(true);
   disable = jasmine.createSpy('disable').and.resolveTo(undefined);
 }
 
@@ -111,5 +119,29 @@ describe('ProgressPageComponent', () => {
     tick(400);
 
     expect(pushMock.updateHours).not.toHaveBeenCalled();
+  }));
+
+  it('allows adding a preset or custom daily prayer reminder', fakeAsync(() => {
+    progress.setPushState(true, 8, 20, 12);
+
+    const fixture = TestBed.createComponent(ProgressPageComponent);
+    fixture.detectChanges();
+    httpMock.expectOne('/api/bulletins/current').flush(null);
+    fixture.detectChanges();
+
+    const comp = fixture.componentInstance as unknown as {
+      openAddCustomForm: () => void;
+      selectPreset: (preset: string) => void;
+      customHourInput: number;
+      submitCustomReminder: () => Promise<void>;
+    };
+
+    comp.openAddCustomForm();
+    comp.selectPreset('Litania Loretańska');
+    comp.customHourInput = 15;
+    void comp.submitCustomReminder();
+    tick();
+
+    expect(pushMock.addCustomReminder).toHaveBeenCalledWith('Litania Loretańska', 15);
   }));
 });

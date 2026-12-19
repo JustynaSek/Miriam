@@ -13,14 +13,23 @@ from miriam_backend.db.session import create_engine, create_session_factory
 from miriam_backend.models import Bulletin, DailyReading
 from miriam_backend.services.push_service import (
     DEFAULT_PUSH_TTL_SECONDS,
+    MAX_CUSTOM_REMINDERS_PER_DEVICE,
+    CustomReminderCreate,
+    CustomReminderLimitError,
+    CustomReminderUpdate,
     PushDeliveryError,
     PushSubscriptionKeys,
     PushSubscriptionUpsert,
     PyWebPushSender,
     ReadStatusUpdate,
     SnoozeUnavailableError,
+    create_custom_reminder,
+    delete_custom_reminder,
+    delete_subscription,
     dispatch_due_reminders,
+    list_custom_reminders,
     snooze_reminder,
+    update_custom_reminder,
     update_read_status,
     upsert_subscription,
 )
@@ -561,3 +570,87 @@ async def test_monthly_prayer_opt_in_push_snooze_and_preserves_hour_on_main_upse
     at_17 = datetime(2026, 12, 9, 16, 1, tzinfo=UTC)
     third = await dispatch_due_reminders(db_session, sender, now_utc=at_17)
     assert third.monthly_prayer_sent_count == 0
+
+
+async def test_custom_reminders_dispatch_reschedule_limit_and_cascade(
+    db_session: AsyncSession,
+) -> None:
+    device_id = "device-custom-prayers"
+    await upsert_subscription(
+        db_session,
+        device_id=device_id,
+        payload=_make_sub("https://push.example/custom", morning=None, evening=None, angelus=None),
+    )
+
+    rosary = await create_custom_reminder(
+        db_session,
+        device_id=device_id,
+        payload=CustomReminderCreate(label="  Dziesiątek Różańca  ", hour=15),
+    )
+    assert rosary is not None
+    assert rosary.label == "Dziesiątek Różańca"
+    assert rosary.hour == 15
+
+    litany = await create_custom_reminder(
+        db_session,
+        device_id=device_id,
+        payload=CustomReminderCreate(label="Litania Loretańska", hour=15),
+    )
+    assert litany is not None
+
+    sender = FakePushSender()
+    # 15:01 Warsaw (14:01 UTC) -> both custom reminders fire with distinct tags
+    at_15 = datetime(2026, 12, 19, 14, 1, tzinfo=UTC)
+    first = await dispatch_due_reminders(db_session, sender, now_utc=at_15)
+    assert first.custom_sent_count == 2
+    assert first.sent_count == 2
+    tags = {msg["notification"]["tag"] for _, msg in sender.sent}
+    assert len(tags) == 2
+    assert all(
+        msg["notification"]["data"]["onActionClick"]["default"]["url"] == "/diakonia-modlitewna"
+        for _, msg in sender.sent
+    )
+    assert any("Dziesiątek Różańca" in msg["notification"]["body"] for _, msg in sender.sent)
+
+    # Same hour again -> deduplicated
+    repeat = await dispatch_due_reminders(db_session, sender, now_utc=at_15)
+    assert repeat.custom_sent_count == 0
+
+    # Reschedule Rosary from 15 -> 16 -> fires again at 16:01 same day
+    updated = await update_custom_reminder(
+        db_session,
+        device_id=device_id,
+        reminder_id=rosary.id,
+        payload=CustomReminderUpdate(hour=16),
+    )
+    assert updated is not None
+    assert updated.hour == 16
+
+    at_16 = datetime(2026, 12, 19, 15, 1, tzinfo=UTC)
+    rescheduled = await dispatch_due_reminders(db_session, sender, now_utc=at_16)
+    assert rescheduled.custom_sent_count == 1
+
+    # Enforce per-device limit
+    for idx in range(MAX_CUSTOM_REMINDERS_PER_DEVICE - 2):
+        created = await create_custom_reminder(
+            db_session,
+            device_id=device_id,
+            payload=CustomReminderCreate(label=f"Modlitwa {idx}", hour=10 + idx),
+        )
+        assert created is not None
+
+    with pytest.raises(CustomReminderLimitError):
+        await create_custom_reminder(
+            db_session,
+            device_id=device_id,
+            payload=CustomReminderCreate(label="Za dużo", hour=19),
+        )
+
+    assert await delete_custom_reminder(db_session, device_id=device_id, reminder_id=litany.id)
+    assert len(await list_custom_reminders(db_session, device_id=device_id)) == (
+        MAX_CUSTOM_REMINDERS_PER_DEVICE - 1
+    )
+
+    # Deleting subscription removes all child custom reminders cleanly
+    assert await delete_subscription(db_session, device_id=device_id)
+    assert await list_custom_reminders(db_session, device_id=device_id) == []

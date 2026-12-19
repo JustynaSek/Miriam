@@ -35,6 +35,10 @@ from miriam_backend.services.monthly_prayer_service import (
     upsert_monthly_prayer,
 )
 from miriam_backend.services.push_service import (
+    CustomReminderCreate,
+    CustomReminderInfo,
+    CustomReminderLimitError,
+    CustomReminderUpdate,
     PushDeliveryError,
     PushDispatchSummary,
     PushSender,
@@ -44,11 +48,15 @@ from miriam_backend.services.push_service import (
     SnoozeRequest,
     SnoozeResponse,
     SnoozeUnavailableError,
+    create_custom_reminder,
+    delete_custom_reminder,
     delete_subscription,
     dispatch_due_reminders,
     get_subscription,
+    list_custom_reminders,
     send_test_notification,
     snooze_reminder,
+    update_custom_reminder,
     update_read_status,
     upsert_subscription,
 )
@@ -285,6 +293,96 @@ async def post_snooze_reminder(
             detail="Active push subscription not found for this device.",
         )
     return result
+
+
+@router.get(
+    "/push/subscriptions/{device_id}/custom-reminders",
+    response_model=list[CustomReminderInfo],
+    tags=["push"],
+)
+async def read_custom_reminders(
+    device_id: Annotated[str, Path(min_length=8, max_length=64)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> list[CustomReminderInfo]:
+    """List optional user-defined daily prayer reminders for a device."""
+    return await list_custom_reminders(session, device_id=device_id)
+
+
+@router.post(
+    "/push/subscriptions/{device_id}/custom-reminders",
+    response_model=CustomReminderInfo,
+    status_code=status.HTTP_201_CREATED,
+    tags=["push"],
+)
+async def post_custom_reminder(
+    device_id: Annotated[str, Path(min_length=8, max_length=64)],
+    payload: CustomReminderCreate,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> CustomReminderInfo:
+    """Create a user-defined daily prayer reminder for an active push subscription."""
+    try:
+        created = await create_custom_reminder(session, device_id=device_id, payload=payload)
+    except CustomReminderLimitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    if created is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Active push subscription not found for this device.",
+        )
+    return created
+
+
+@router.patch(
+    "/push/subscriptions/{device_id}/custom-reminders/{reminder_id}",
+    response_model=CustomReminderInfo,
+    tags=["push"],
+)
+async def patch_custom_reminder(
+    device_id: Annotated[str, Path(min_length=8, max_length=64)],
+    reminder_id: Annotated[int, Path(ge=1)],
+    payload: CustomReminderUpdate,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> CustomReminderInfo:
+    """Update hour or label of a user-defined daily prayer reminder."""
+    updated = await update_custom_reminder(
+        session,
+        device_id=device_id,
+        reminder_id=reminder_id,
+        payload=payload,
+    )
+    if updated is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Custom reminder not found.",
+        )
+    return updated
+
+
+@router.delete(
+    "/push/subscriptions/{device_id}/custom-reminders/{reminder_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["push"],
+)
+async def remove_custom_reminder(
+    device_id: Annotated[str, Path(min_length=8, max_length=64)],
+    reminder_id: Annotated[int, Path(ge=1)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> Response:
+    """Delete a user-defined daily prayer reminder."""
+    deleted = await delete_custom_reminder(
+        session,
+        device_id=device_id,
+        reminder_id=reminder_id,
+    )
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Custom reminder not found.",
+        )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(
