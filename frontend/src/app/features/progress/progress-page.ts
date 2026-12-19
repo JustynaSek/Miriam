@@ -8,9 +8,12 @@ import { ApiService } from '../../core/api.service';
 import { InstallPromptService } from '../../core/install-prompt.service';
 import {
   Bulletin,
+  CUSTOM_REMINDER_PRESETS,
+  CustomPushReminder,
   DAY_LABELS_PL,
   DayOfWeek,
   formatPolishShortDate,
+  MAX_CUSTOM_REMINDERS,
 } from '../../core/models';
 import { PushNotificationsService } from '../../core/push-notifications.service';
 import { ReadingProgressService } from '../../core/reading-progress.service';
@@ -34,10 +37,23 @@ export class ProgressPageComponent implements OnInit {
   protected readonly bulletin = signal<Bulletin | null>(null);
 
   protected readonly allHours = Array.from({ length: 24 }, (_, hour) => hour);
+  protected readonly customPresets = CUSTOM_REMINDER_PRESETS;
+  protected readonly maxCustomReminders = MAX_CUSTOM_REMINDERS;
 
   protected selectedMorning: number | null = this.progress.morningHour();
   protected selectedEvening: number | null = this.progress.eveningHour();
   protected selectedAngelus: number | null = this.progress.angelusHour();
+
+  protected readonly showAddCustomForm = signal(false);
+  protected readonly selectedPreset = signal<string>(CUSTOM_REMINDER_PRESETS[0]);
+  protected readonly isCustomLabelMode = signal(false);
+  protected customLabelInput = '';
+  protected customHourInput = 15;
+  protected readonly customStatus = signal<string | null>(null);
+
+  protected readonly canAddMoreCustom = computed(
+    () => this.progress.customReminders().length < MAX_CUSTOM_REMINDERS,
+  );
 
   private readonly autosave$ = new Subject<{
     morning: number | null;
@@ -57,7 +73,9 @@ export class ProgressPageComponent implements OnInit {
     return (
       this.selectedMorning !== null ||
       this.selectedEvening !== null ||
-      this.selectedAngelus !== null
+      this.selectedAngelus !== null ||
+      this.progress.monthlyPrayerHour() !== null ||
+      this.progress.customReminders().length > 0
     );
   }
 
@@ -77,6 +95,7 @@ export class ProgressPageComponent implements OnInit {
 
   ngOnInit(): void {
     this.push.prefetchVapidKey();
+    void this.push.loadCustomReminders();
 
     this.route.fragment
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -159,6 +178,71 @@ export class ProgressPageComponent implements OnInit {
   }
 
   protected async disablePush(): Promise<void> {
+    this.customStatus.set(null);
+    this.showAddCustomForm.set(false);
     await this.push.disable();
+  }
+
+  protected openAddCustomForm(): void {
+    this.customStatus.set(null);
+    this.push.customErrorMessage.set(null);
+    this.selectedPreset.set(CUSTOM_REMINDER_PRESETS[0]);
+    this.isCustomLabelMode.set(false);
+    this.customLabelInput = '';
+    this.customHourInput = 15;
+    this.showAddCustomForm.set(true);
+  }
+
+  protected cancelAddCustomForm(): void {
+    this.push.customErrorMessage.set(null);
+    this.showAddCustomForm.set(false);
+  }
+
+  protected selectPreset(preset: string): void {
+    this.selectedPreset.set(preset);
+    this.isCustomLabelMode.set(false);
+    this.push.customErrorMessage.set(null);
+  }
+
+  protected selectCustomLabelMode(): void {
+    this.isCustomLabelMode.set(true);
+    this.push.customErrorMessage.set(null);
+  }
+
+  protected resolvedCustomLabel(): string {
+    return this.isCustomLabelMode() ? this.customLabelInput.trim() : this.selectedPreset();
+  }
+
+  protected async submitCustomReminder(): Promise<void> {
+    const label = this.resolvedCustomLabel();
+    const wasEnabled = this.progress.pushEnabled();
+    const created = await this.push.addCustomReminder(label, this.customHourInput);
+    if (!created) {
+      return;
+    }
+    if (!wasEnabled) {
+      this.selectedMorning = this.progress.morningHour();
+      this.selectedEvening = this.progress.eveningHour();
+      this.selectedAngelus = this.progress.angelusHour();
+    }
+    this.showAddCustomForm.set(false);
+    this.customLabelInput = '';
+    this.customStatus.set(`Dodano: ${created.label} (${this.formatHour(created.hour)}).`);
+  }
+
+  protected async onCustomHourChange(reminder: CustomPushReminder, newHour: number): Promise<void> {
+    this.customStatus.set(null);
+    const ok = await this.push.updateCustomReminderHour(reminder.id, newHour);
+    if (ok) {
+      this.customStatus.set(`Zmieniono godzinę dla „${reminder.label}” na ${this.formatHour(newHour)}.`);
+    }
+  }
+
+  protected async removeCustomReminder(reminder: CustomPushReminder): Promise<void> {
+    this.customStatus.set(null);
+    const ok = await this.push.deleteCustomReminder(reminder.id);
+    if (ok) {
+      this.customStatus.set(`Usunięto przypomnienie „${reminder.label}”.`);
+    }
   }
 }

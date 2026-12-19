@@ -138,6 +138,142 @@
       </p>
     }
   </div>
+
+  <div class="card custom-card">
+    <div class="custom-card__head">
+      <h2 class="custom-card__title">Własne przypomnienia</h2>
+      @if (progress.customReminders().length > 0) {
+        <span class="badge">
+          {{ progress.customReminders().length }} / {{ maxCustomReminders }}
+        </span>
+      }
+    </div>
+
+    <p class="muted">
+      Dodatkowe codzienne przypomnienia o pełnej godzinie — np. o Dziesiątku Różańca lub Litanii
+      Loretańskiej.
+    </p>
+
+    @if (progress.customReminders().length > 0) {
+      <ul class="custom-list">
+        @for (item of progress.customReminders(); track item.id) {
+          <li class="custom-row">
+            <span class="custom-row__label">{{ item.label }}</span>
+            <div class="custom-row__controls">
+              <select
+                class="custom-row__hour"
+                [ngModel]="item.hour"
+                (ngModelChange)="onCustomHourChange(item, $event)"
+                [disabled]="push.customBusy()"
+                [attr.aria-label]="'Godzina przypomnienia dla ' + item.label"
+              >
+                @for (h of allHours; track h) {
+                  <option [ngValue]="h">{{ formatHour(h) }}</option>
+                }
+              </select>
+              <button
+                type="button"
+                class="btn btn--ghost custom-row__remove"
+                [disabled]="push.customBusy()"
+                (click)="removeCustomReminder(item)"
+                [attr.aria-label]="'Usuń przypomnienie ' + item.label"
+              >
+                Usuń
+              </button>
+            </div>
+          </li>
+        }
+      </ul>
+    }
+
+    @if (showAddCustomForm()) {
+      <div class="custom-form">
+        <div class="preset-chips" role="group" aria-label="Wybierz modlitwę">
+          @for (preset of customPresets; track preset) {
+            <button
+              type="button"
+              class="chip"
+              [class.chip--active]="!isCustomLabelMode() && selectedPreset() === preset"
+              (click)="selectPreset(preset)"
+            >
+              {{ preset }}
+            </button>
+          }
+          <button
+            type="button"
+            class="chip"
+            [class.chip--active]="isCustomLabelMode()"
+            (click)="selectCustomLabelMode()"
+          >
+            Własna nazwa…
+          </button>
+        </div>
+
+        @if (isCustomLabelMode()) {
+          <label class="field">
+            <span>Nazwa modlitwy</span>
+            <input
+              type="text"
+              maxlength="60"
+              placeholder="Np. Koronka do Miłosierdzia Bożego"
+              [(ngModel)]="customLabelInput"
+              [disabled]="push.customBusy()"
+            />
+          </label>
+        }
+
+        <label class="field">
+          <span>Godzina przypomnienia</span>
+          <select [(ngModel)]="customHourInput" [disabled]="push.customBusy()">
+            @for (h of allHours; track h) {
+              <option [ngValue]="h">{{ formatHour(h) }}</option>
+            }
+          </select>
+        </label>
+
+        <div class="push-actions">
+          <button
+            type="button"
+            class="btn btn--primary"
+            [disabled]="push.customBusy() || !resolvedCustomLabel()"
+            (click)="submitCustomReminder()"
+          >
+            @if (push.customBusy()) {
+              Zapisuję…
+            } @else {
+              Dodaj
+            }
+          </button>
+          <button
+            type="button"
+            class="btn"
+            [disabled]="push.customBusy()"
+            (click)="cancelAddCustomForm()"
+          >
+            Anuluj
+          </button>
+        </div>
+      </div>
+    } @else if (canAddMoreCustom()) {
+      <div class="push-actions">
+        <button
+          type="button"
+          class="btn"
+          [disabled]="push.busy() || push.customBusy()"
+          (click)="openAddCustomForm()"
+        >
+          + Dodaj przypomnienie
+        </button>
+      </div>
+    }
+
+    @if (customStatus(); as msg) {
+      <p class="feedback feedback--ok" role="status">{{ msg }}</p>
+    }
+    @if (push.customErrorMessage(); as err) {
+      <p class="feedback feedback--err" role="alert">{{ err }}</p>
+    }
+  </div>
 </section>
 
 <section class="section">

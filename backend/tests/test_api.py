@@ -297,6 +297,33 @@ async def test_push_subscription_lifecycle_and_dispatch(api_client: httpx.AsyncC
     if snooze_resp.status_code == 200:
         assert 1 <= snooze_resp.json()["snooze_hour"] <= 23
 
+    create_custom_resp = await api_client.post(
+        f"/api/push/subscriptions/{device_id}/custom-reminders",
+        json={"label": "Dziesiątek Różańca", "hour": 15},
+    )
+    assert create_custom_resp.status_code == 201
+    custom_id = create_custom_resp.json()["id"]
+    assert create_custom_resp.json()["label"] == "Dziesiątek Różańca"
+    assert create_custom_resp.json()["hour"] == 15
+
+    list_custom_resp = await api_client.get(
+        f"/api/push/subscriptions/{device_id}/custom-reminders",
+    )
+    assert list_custom_resp.status_code == 200
+    assert len(list_custom_resp.json()) == 1
+
+    patch_custom_resp = await api_client.patch(
+        f"/api/push/subscriptions/{device_id}/custom-reminders/{custom_id}",
+        json={"hour": 16},
+    )
+    assert patch_custom_resp.status_code == 200
+    assert patch_custom_resp.json()["hour"] == 16
+
+    delete_custom_resp = await api_client.delete(
+        f"/api/push/subscriptions/{device_id}/custom-reminders/{custom_id}",
+    )
+    assert delete_custom_resp.status_code == 204
+
     delete_resp = await api_client.delete(f"/api/push/subscriptions/{device_id}")
     assert delete_resp.status_code == 204
 

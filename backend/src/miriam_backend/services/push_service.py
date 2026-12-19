@@ -10,10 +10,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pywebpush import WebPushException, webpush
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from miriam_backend.db.models import DailyReadingRow, PushSubscriptionRow
+from miriam_backend.db.models import CustomPushReminderRow, DailyReadingRow, PushSubscriptionRow
 from miriam_backend.services.monthly_prayer_service import get_current_monthly_prayer
 
 logger = logging.getLogger(__name__)
@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 ReminderSlot = Literal["morning", "evening", "snooze"]
 ReadStatusKind = Literal["reading", "angelus", "monthly_prayer"]
 TestPushStatus = Literal["sent", "not_found", "deactivated"]
+MAX_CUSTOM_REMINDERS_PER_DEVICE = 5
 
 # Keep Web Push queued up to 4 hours if the phone is offline or in Android Doze mode,
 # and mark Urgency=high so FCM/APNs delivers immediately instead of deferring/dropping.
@@ -38,6 +39,10 @@ class PushDeliveryError(RuntimeError):
 
 class SnoozeUnavailableError(ValueError):
     """Raised when a snooze would cross midnight into the next day."""
+
+
+class CustomReminderLimitError(ValueError):
+    """Raised when a device reaches the maximum allowed number of custom reminders."""
 
 
 class PushSender(Protocol):
@@ -184,6 +189,52 @@ class ReadStatusUpdate(BaseModel):
     kind: ReadStatusKind = "reading"
 
 
+class CustomReminderCreate(BaseModel):
+    """Request payload for creating an optional daily custom prayer reminder."""
+
+    model_config = ConfigDict(frozen=True)
+
+    label: str = Field(min_length=1, max_length=60)
+    hour: int = Field(ge=0, le=23)
+
+    @field_validator("label")
+    @classmethod
+    def normalize_label(cls, value: str) -> str:
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise ValueError("Nazwa przypomnienia nie może być pusta.")
+        return cleaned
+
+
+class CustomReminderUpdate(BaseModel):
+    """Partial update payload for a custom prayer reminder."""
+
+    model_config = ConfigDict(frozen=True)
+
+    label: str | None = Field(default=None, min_length=1, max_length=60)
+    hour: int | None = Field(default=None, ge=0, le=23)
+
+    @field_validator("label")
+    @classmethod
+    def normalize_label(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise ValueError("Nazwa przypomnienia nie może być pusta.")
+        return cleaned
+
+
+class CustomReminderInfo(BaseModel):
+    """Public representation of a user-defined daily prayer reminder."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: int
+    label: str
+    hour: int
+
+
 class PushDispatchSummary(BaseModel):
     """Metrics returned by a reminder dispatch pass."""
 
@@ -193,6 +244,7 @@ class PushDispatchSummary(BaseModel):
     sent_count: int
     angelus_sent_count: int = 0
     monthly_prayer_sent_count: int = 0
+    custom_sent_count: int = 0
     skipped_already_read: int
     skipped_no_reading: int
     deactivated_count: int
@@ -234,6 +286,11 @@ async def upsert_subscription(
         )
     )
     if existing_by_endpoint is not None:
+        await session.execute(
+            delete(CustomPushReminderRow).where(
+                CustomPushReminderRow.device_id == existing_by_endpoint.device_id
+            )
+        )
         await session.delete(existing_by_endpoint)
         await session.flush()
 
@@ -305,6 +362,112 @@ async def get_subscription(
 async def delete_subscription(session: AsyncSession, *, device_id: str) -> bool:
     """Delete a device's push subscription. Returns True if a row was removed."""
     row = await session.get(PushSubscriptionRow, device_id)
+    if row is None:
+        return False
+    await session.execute(
+        delete(CustomPushReminderRow).where(CustomPushReminderRow.device_id == device_id)
+    )
+    await session.delete(row)
+    await session.commit()
+    return True
+
+
+def _custom_row_to_info(row: CustomPushReminderRow) -> CustomReminderInfo:
+    return CustomReminderInfo(id=row.id, label=row.label, hour=row.hour)
+
+
+async def list_custom_reminders(
+    session: AsyncSession,
+    *,
+    device_id: str,
+) -> list[CustomReminderInfo]:
+    """List optional user-defined daily reminders for a device."""
+    rows = (
+        await session.scalars(
+            select(CustomPushReminderRow)
+            .where(CustomPushReminderRow.device_id == device_id)
+            .order_by(CustomPushReminderRow.hour, CustomPushReminderRow.id)
+        )
+    ).all()
+    return [_custom_row_to_info(row) for row in rows]
+
+
+async def create_custom_reminder(
+    session: AsyncSession,
+    *,
+    device_id: str,
+    payload: CustomReminderCreate,
+) -> CustomReminderInfo | None:
+    """Create an optional custom reminder for an active push subscription."""
+    sub = await session.get(PushSubscriptionRow, device_id)
+    if sub is None or not sub.is_active:
+        return None
+
+    existing_count = await session.scalar(
+        select(func.count())
+        .select_from(CustomPushReminderRow)
+        .where(CustomPushReminderRow.device_id == device_id)
+    )
+    if (existing_count or 0) >= MAX_CUSTOM_REMINDERS_PER_DEVICE:
+        raise CustomReminderLimitError(
+            f"Możesz dodać maksymalnie {MAX_CUSTOM_REMINDERS_PER_DEVICE} własnych przypomnień."
+        )
+
+    now = datetime.now(UTC)
+    row = CustomPushReminderRow(
+        device_id=device_id,
+        label=payload.label,
+        hour=payload.hour,
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(row)
+    await session.commit()
+    await session.refresh(row)
+    return _custom_row_to_info(row)
+
+
+async def update_custom_reminder(
+    session: AsyncSession,
+    *,
+    device_id: str,
+    reminder_id: int,
+    payload: CustomReminderUpdate,
+) -> CustomReminderInfo | None:
+    """Update label or hour of a custom reminder (resets same-day dedup when hour changes)."""
+    row = await session.scalar(
+        select(CustomPushReminderRow).where(
+            CustomPushReminderRow.id == reminder_id,
+            CustomPushReminderRow.device_id == device_id,
+        )
+    )
+    if row is None:
+        return None
+
+    if payload.label is not None:
+        row.label = payload.label
+    if payload.hour is not None and payload.hour != row.hour:
+        row.hour = payload.hour
+        row.last_notified_date = None
+    row.updated_at = datetime.now(UTC)
+
+    await session.commit()
+    return _custom_row_to_info(row)
+
+
+async def delete_custom_reminder(
+    session: AsyncSession,
+    *,
+    device_id: str,
+    reminder_id: int,
+) -> bool:
+    """Delete a custom reminder belonging to `device_id`. Returns True if removed."""
+    row = await session.scalar(
+        select(CustomPushReminderRow).where(
+            CustomPushReminderRow.id == reminder_id,
+            CustomPushReminderRow.device_id == device_id,
+        )
+    )
     if row is None:
         return False
     await session.delete(row)
@@ -531,6 +694,36 @@ def _build_monthly_prayer_notification_payload(
     }
 
 
+def _build_custom_reminder_notification_payload(
+    local_date: date,
+    *,
+    reminder_id: int,
+    label: str,
+) -> dict[str, Any]:
+    """Build a Web Push payload for a custom prayer reminder opening `/diakonia-modlitewna`."""
+    return {
+        "notification": {
+            "title": "Przypomnienie modlitewne",
+            "body": f"Czas na modlitwę: {label}.",
+            "icon": "/icons/icon-192x192.png",
+            "badge": "/icons/icon-96x96.png",
+            "tag": f"miriam-custom-{reminder_id}-{local_date.isoformat()}",
+            "renotify": True,
+            "data": {
+                "date": local_date.isoformat(),
+                "kind": "custom",
+                "reminder_id": reminder_id,
+                "onActionClick": {
+                    "default": {
+                        "operation": "navigateLastFocusedOrOpen",
+                        "url": "/diakonia-modlitewna",
+                    },
+                },
+            },
+        }
+    }
+
+
 def _match_reminder_slot(
     sub: PushSubscriptionRow,
     local_date: date,
@@ -562,11 +755,25 @@ async def dispatch_due_reminders(
         )
     ).all()
 
+    custom_by_device: dict[str, list[CustomPushReminderRow]] = {}
+    if subs:
+        active_device_ids = [sub.device_id for sub in subs]
+        custom_rows = (
+            await session.scalars(
+                select(CustomPushReminderRow)
+                .where(CustomPushReminderRow.device_id.in_(active_device_ids))
+                .order_by(CustomPushReminderRow.id)
+            )
+        ).all()
+        for custom_row in custom_rows:
+            custom_by_device.setdefault(custom_row.device_id, []).append(custom_row)
+
     reading_cache: dict[date, DailyReadingRow | None] = {}
     monthly_prayer_title_cache: str | None = None
     sent_count = 0
     angelus_sent_count = 0
     monthly_prayer_sent_count = 0
+    custom_sent_count = 0
     skipped_already_read = 0
     skipped_no_reading = 0
     deactivated_count = 0
@@ -736,12 +943,51 @@ async def dispatch_due_reminders(
                     sent_count += 1
                     monthly_prayer_sent_count += 1
 
+        # 4) Optional user-defined custom prayer reminders (e.g., Rosary decade, Loreto Litany)
+        for custom in custom_by_device.get(sub.device_id, ()):
+            if not sub.is_active:
+                break
+            if custom.hour != local_now.hour or custom.last_notified_date == local_date:
+                continue
+            custom_payload = _build_custom_reminder_notification_payload(
+                local_date,
+                reminder_id=custom.id,
+                label=custom.label,
+            )
+            try:
+                await sender.send(
+                    endpoint=sub.endpoint,
+                    p256dh=sub.p256dh,
+                    auth=sub.auth,
+                    payload=custom_payload,
+                )
+            except PushDeliveryError as exc:
+                logger.warning(
+                    "Web Push custom reminder delivery failed for device=%s id=%d status=%s: %s",
+                    sub.device_id,
+                    custom.id,
+                    exc.status_code,
+                    exc,
+                )
+                if exc.status_code in (404, 410):
+                    sub.is_active = False
+                    sub.updated_at = current_utc
+                    deactivated_count += 1
+                    break
+                failed_count += 1
+            else:
+                custom.last_notified_date = local_date
+                custom.updated_at = current_utc
+                sent_count += 1
+                custom_sent_count += 1
+
     await session.commit()
     summary = PushDispatchSummary(
         checked_subscriptions=len(subs),
         sent_count=sent_count,
         angelus_sent_count=angelus_sent_count,
         monthly_prayer_sent_count=monthly_prayer_sent_count,
+        custom_sent_count=custom_sent_count,
         skipped_already_read=skipped_already_read,
         skipped_no_reading=skipped_no_reading,
         deactivated_count=deactivated_count,
@@ -749,11 +995,12 @@ async def dispatch_due_reminders(
     )
     logger.info(
         "Web Push dispatch complete: checked=%d sent=%d angelus=%d monthly_prayer=%d "
-        "skipped_read=%d skipped_no_reading=%d deactivated=%d failed=%d",
+        "custom=%d skipped_read=%d skipped_no_reading=%d deactivated=%d failed=%d",
         summary.checked_subscriptions,
         summary.sent_count,
         summary.angelus_sent_count,
         summary.monthly_prayer_sent_count,
+        summary.custom_sent_count,
         summary.skipped_already_read,
         summary.skipped_no_reading,
         summary.deactivated_count,

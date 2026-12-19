@@ -7,6 +7,7 @@ import {
   Bulletin,
   CalendarEvent,
   CommunityInfo,
+  CustomPushReminder,
   MonthlyPrayer,
   NewsPost,
   PushSubscriptionInfo,
@@ -99,6 +100,40 @@ export class ApiService {
     return this.http.post<{ snooze_date: string; snooze_hour: number; kind: ReadStatusKind }>(
       `${this.baseUrl}/api/push/subscriptions/${encodeURIComponent(deviceId)}/snooze`,
       { hours, kind },
+    );
+  }
+
+  getCustomReminders(deviceId: string): Observable<CustomPushReminder[]> {
+    return this.http.get<CustomPushReminder[]>(
+      `${this.baseUrl}/api/push/subscriptions/${encodeURIComponent(deviceId)}/custom-reminders`,
+    );
+  }
+
+  createCustomReminder(
+    deviceId: string,
+    label: string,
+    hour: number,
+  ): Observable<CustomPushReminder> {
+    return this.http.post<CustomPushReminder>(
+      `${this.baseUrl}/api/push/subscriptions/${encodeURIComponent(deviceId)}/custom-reminders`,
+      { label, hour },
+    );
+  }
+
+  updateCustomReminder(
+    deviceId: string,
+    reminderId: number,
+    patch: { label?: string; hour?: number },
+  ): Observable<CustomPushReminder> {
+    return this.http.patch<CustomPushReminder>(
+      `${this.baseUrl}/api/push/subscriptions/${encodeURIComponent(deviceId)}/custom-reminders/${reminderId}`,
+      patch,
+    );
+  }
+
+  deleteCustomReminder(deviceId: string, reminderId: number): Observable<void> {
+    return this.http.delete<void>(
+      `${this.baseUrl}/api/push/subscriptions/${encodeURIComponent(deviceId)}/custom-reminders/${reminderId}`,
     );
   }
 }

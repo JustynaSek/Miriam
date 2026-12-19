@@ -172,3 +172,24 @@ class MonthlyPrayerRow(Base):
         default=_utcnow,
         onupdate=_utcnow,
     )
+
+
+class CustomPushReminderRow(Base):
+    """Optional user-defined daily Web Push reminder (e.g., Rosary decade, Loreto Litany)."""
+
+    __tablename__ = "custom_push_reminders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    device_id: Mapped[str] = mapped_column(
+        ForeignKey("push_subscriptions.device_id", ondelete="CASCADE"),
+        index=True,
+    )
+    label: Mapped[str] = mapped_column(String(80))
+    hour: Mapped[int] = mapped_column(Integer)
+    last_notified_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_utcnow,
+        onupdate=_utcnow,
+    )

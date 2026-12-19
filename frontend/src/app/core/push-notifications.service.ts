@@ -3,6 +3,7 @@ import { SwPush } from '@angular/service-worker';
 import { firstValueFrom } from 'rxjs';
 
 import { ApiService } from './api.service';
+import { CustomPushReminder } from './models';
 import { ReadingProgressService } from './reading-progress.service';
 
 function detectIosDevice(): boolean {
@@ -43,9 +44,11 @@ export class PushNotificationsService {
     typeof Notification !== 'undefined';
 
   readonly busy = signal(false);
+  readonly customBusy = signal(false);
   readonly saveState = signal<'idle' | 'saving' | 'saved' | 'error'>('idle');
   readonly statusMessage = signal<string | null>(null);
   readonly errorMessage = signal<string | null>(null);
+  readonly customErrorMessage = signal<string | null>(null);
 
   private cachedVapidPublicKey: string | null = null;
   private vapidKeyRequest: Promise<string> | null = null;
@@ -430,10 +433,176 @@ export class PushNotificationsService {
     }
   }
 
+  async loadCustomReminders(): Promise<void> {
+    if (!this.progress.pushEnabled()) {
+      return;
+    }
+    try {
+      const reminders = await firstValueFrom(this.api.getCustomReminders(this.progress.deviceId));
+      this.progress.setCustomReminders(reminders);
+    } catch {
+      // Offline or transient error: keep cached reminders visible
+    }
+  }
+
+  /**
+   * Add a custom daily prayer reminder (e.g., Rosary decade, Loreto Litany, or custom text).
+   * If Web Push is not yet enabled, subscribes cleanly inside the click gesture without turning on
+   * reading/Angelus reminders the user did not select.
+   */
+  async addCustomReminder(label: string, hour: number): Promise<CustomPushReminder | null> {
+    this.customErrorMessage.set(null);
+
+    const cleaned = label.trim().replace(/\s+/g, ' ');
+    if (!cleaned) {
+      this.customErrorMessage.set('Wpisz nazwę modlitwy lub wybierz jedną z podpowiedzi.');
+      return null;
+    }
+
+    if (this.requiresIosHomeScreenInstall) {
+      this.customErrorMessage.set(
+        'Na iPhonie powiadomienia działają dopiero po zainstalowaniu aplikacji: otwórz stronę w Safari, kliknij „Udostępnij” → „Do ekranu początkowego” i uruchom aplikację z nowej ikony.',
+      );
+      return null;
+    }
+
+    if (!this.isSupported || !this.swPush) {
+      this.customErrorMessage.set(
+        'Powiadomienia Web Push działają w wersji produkcyjnej PWA (po zainstalowaniu przez HTTPS).',
+      );
+      return null;
+    }
+
+    if (Notification.permission === 'denied') {
+      this.customErrorMessage.set(
+        'Powiadomienia są zablokowane dla tej aplikacji. Włącz je w ustawieniach telefonu lub przeglądarki.',
+      );
+      return null;
+    }
+
+    const wasAlreadyEnabled = this.progress.pushEnabled();
+    this.customBusy.set(true);
+    this.saveState.set('saving');
+
+    try {
+      if (!wasAlreadyEnabled) {
+        if (Notification.permission === 'default') {
+          const permission = await Notification.requestPermission();
+          if (permission !== 'granted') {
+            this.saveState.set('error');
+            this.customErrorMessage.set(
+              'Nie udzielono zgody na powiadomienia. Możesz to zmienić w ustawieniach telefonu.',
+            );
+            return null;
+          }
+        }
+
+        let subscription = await firstValueFrom(this.swPush.subscription);
+        if (!subscription) {
+          const publicKey = await this.getVapidPublicKey();
+          subscription = await this.swPush.requestSubscription({
+            serverPublicKey: publicKey,
+          });
+        }
+
+        const json = subscription.toJSON();
+        const endpoint = json.endpoint;
+        const p256dh = json.keys?.['p256dh'];
+        const auth = json.keys?.['auth'];
+        if (!endpoint || !p256dh || !auth) {
+          throw new Error('Przeglądarka zwróciła niekompletną subskrypcję Web Push.');
+        }
+
+        const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Warsaw';
+        await firstValueFrom(
+          this.api.upsertPushSubscription(this.progress.deviceId, {
+            endpoint,
+            keys: { p256dh, auth },
+            morning_hour: null,
+            evening_hour: null,
+            angelus_hour: null,
+            timezone,
+          }),
+        );
+
+        this.lastSyncedFingerprint = `${endpoint}|${p256dh}|${auth}`;
+        this.progress.setPushState(true, null, null, null);
+      }
+
+      const created = await firstValueFrom(
+        this.api.createCustomReminder(this.progress.deviceId, cleaned, hour),
+      );
+      this.progress.upsertCustomReminderLocal(created);
+      this.saveState.set('saved');
+      return created;
+    } catch (err: unknown) {
+      const detail = (err as { error?: { detail?: string } })?.error?.detail;
+      const message =
+        typeof detail === 'string' && detail.length > 0
+          ? detail
+          : err instanceof Error
+            ? err.message
+            : 'Nie udało się dodać przypomnienia. Spróbuj ponownie.';
+      this.saveState.set('error');
+      this.customErrorMessage.set(message);
+      return null;
+    } finally {
+      this.customBusy.set(false);
+    }
+  }
+
+  async updateCustomReminderHour(reminderId: number, hour: number): Promise<boolean> {
+    if (!this.progress.pushEnabled()) {
+      return false;
+    }
+    this.customErrorMessage.set(null);
+    this.saveState.set('saving');
+    try {
+      const updated = await firstValueFrom(
+        this.api.updateCustomReminder(this.progress.deviceId, reminderId, { hour }),
+      );
+      this.progress.upsertCustomReminderLocal(updated);
+      this.saveState.set('saved');
+      return true;
+    } catch (err: unknown) {
+      const detail = (err as { error?: { detail?: string } })?.error?.detail;
+      this.saveState.set('error');
+      this.customErrorMessage.set(
+        typeof detail === 'string' && detail.length > 0
+          ? detail
+          : 'Nie udało się zapisać nowej godziny. Sprawdź połączenie z internetem.',
+      );
+      return false;
+    }
+  }
+
+  async deleteCustomReminder(reminderId: number): Promise<boolean> {
+    if (!this.progress.pushEnabled()) {
+      this.progress.removeCustomReminderLocal(reminderId);
+      return true;
+    }
+    this.customErrorMessage.set(null);
+    this.customBusy.set(true);
+    this.saveState.set('saving');
+    try {
+      await firstValueFrom(this.api.deleteCustomReminder(this.progress.deviceId, reminderId));
+      this.progress.removeCustomReminderLocal(reminderId);
+      this.saveState.set('saved');
+      return true;
+    } catch {
+      this.saveState.set('error');
+      this.customErrorMessage.set('Nie udało się usunąć przypomnienia. Spróbuj ponownie.');
+      return false;
+    } finally {
+      this.customBusy.set(false);
+    }
+  }
+
   async disable(): Promise<void> {
     this.saveSeq++;
     this.lastSyncedFingerprint = null;
     this.errorMessage.set(null);
+    this.customErrorMessage.set(null);
     this.statusMessage.set(null);
     this.saveState.set('idle');
     this.busy.set(true);

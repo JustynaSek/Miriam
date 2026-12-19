@@ -142,6 +142,19 @@ export interface MonthlyPrayer {
   closing_invocation: string | null;
 }
 
+export interface CustomPushReminder {
+  id: number;
+  label: string;
+  hour: number;
+}
+
+export const CUSTOM_REMINDER_PRESETS: readonly string[] = [
+  'Dziesiątek Różańca',
+  'Litania Loretańska',
+];
+
+export const MAX_CUSTOM_REMINDERS = 5;
+
 const PL_DATE_FORMATTER = new Intl.DateTimeFormat('pl-PL', {
   weekday: 'long',
   day: 'numeric',
